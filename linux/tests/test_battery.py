@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import make_power_supply, make_sysfs
+
 from presence_linux.collectors.battery import (
     BatteryChargingCollector,
     BatteryPercentCollector,

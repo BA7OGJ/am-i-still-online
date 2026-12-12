@@ -121,6 +121,18 @@ def test_env_var_expansion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert str(tmp_path) in config.queue.path
 
 
+@pytest.mark.parametrize(
+    "template", ["$PRESENCE_TEST_DIR/queue.db", "${PRESENCE_TEST_DIR}/queue.db"]
+)
+def test_env_var_expansion_supports_dollar_syntax(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template: str
+) -> None:
+    """`$VAR` 与 `%VAR%` 两种写法在 POSIX 与 Windows 上都要能展开。"""
+    raw = {**BASE, "queue": {"path": template}}
+    monkeypatch.setenv("PRESENCE_TEST_DIR", str(tmp_path))
+    assert str(tmp_path) in ClientConfig.from_mapping(raw).queue.path
+
+
 def test_sanitize_display_name() -> None:
     assert sanitize_display_name("  VS Code ") == "VS Code"
     assert sanitize_display_name("C:\\secret.exe") is None

@@ -7,6 +7,7 @@ import threading
 from typing import Any
 
 import pytest
+
 from presence_linux.signals import (
     GDBUS_COMMAND,
     RESUME,

@@ -97,6 +97,14 @@ class FakeClock:
     def now(self) -> int:
         return self._now
 
+    def advance(self, seconds: int) -> None:
+        """推进虚拟时间（用于验证退避/心跳节奏，不真的 sleep）。"""
+        self._now += seconds
+
+    def observe_server_time(self, server_time: int, local_time: float | None = None) -> int:
+        """core 的 Clock 接口：测试里视服务端时钟与本地一致，偏移恒为 0。"""
+        return 0
+
 
 # ----------------------------------------------------------------------- 假传输
 class RecordingTransport:

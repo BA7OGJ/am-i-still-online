@@ -1,4 +1,4 @@
-"""配置测试：示例配置可加载、Token 写进 YAML 必须被拒绝。"""
+"""配置测试：示例配置可加载、只开四项、Token 写进 YAML 必须被拒绝。"""
 
 from __future__ import annotations
 
@@ -11,6 +11,9 @@ from conftest import make_config
 from presence_client_core.config import ClientConfig, ConfigError
 
 EXAMPLE_PATH = Path(__file__).resolve().parents[1] / "config.example.yaml"
+
+#: 收缩后唯一允许开启的四个模块。
+ACTIVE_MODULES = {"uptime", "battery", "mode", "online"}
 
 
 def _walk_keys(node: Any) -> list[str]:
@@ -29,23 +32,28 @@ def test_example_config_loads() -> None:
     config = ClientConfig.load(EXAMPLE_PATH)
     assert config.server.base_url.startswith("https://")
     assert config.server.device_id == "dev_example"
-    assert config.modules["cpu"] is True
-    assert config.modules["memory"] is True
-    assert config.modules["uptime"] is True
-    assert config.modules["foreground"] is True
-    assert config.modules["screen_lock"] is True
-    assert config.modules["network"] is True
-    assert config.modules["last_input"] is True
-    # disk / gpu / keyboard 默认关闭
-    assert config.modules["disk"] is False
-    assert config.modules["gpu"] is False
-    assert config.modules["keyboard"] is False
     assert config.queue.path.endswith("queue.db")
     assert config.heartbeat_seconds == 30
     assert config.collect_interval_seconds == 15
-    assert "firefox" in config.app_map
-    assert config.app_map["firefox"].category == "browse"
-    assert "gnome-shell" in set(config.hidden_apps)
+
+
+def test_example_config_enables_only_four_modules() -> None:
+    config = ClientConfig.load(EXAMPLE_PATH)
+    assert set(config.enabled_modules()) == ACTIVE_MODULES
+    for key in ("cpu", "memory", "disk", "gpu", "foreground", "screen_lock", "network"):
+        assert config.modules[key] is False, key
+    assert config.modules["last_input"] is False
+    assert config.modules["keyboard"] is False
+
+
+def test_example_config_has_no_foreground_mapping() -> None:
+    """前台识别已删除：示例配置里不该再有 app_map / hidden_apps。"""
+    config = ClientConfig.load(EXAMPLE_PATH)
+    assert config.app_map == {}
+    assert config.hidden_apps == frozenset()
+    raw = yaml.safe_load(EXAMPLE_PATH.read_text(encoding="utf-8"))
+    assert "app_map" not in raw
+    assert "hidden_apps" not in raw
 
 
 def test_example_config_contains_no_token_key() -> None:
@@ -87,7 +95,20 @@ def test_token_file_path_is_allowed_but_not_a_token(tmp_path: Path) -> None:
     assert "pst_" not in config.server.token_file
 
 
+def test_new_module_keys_are_accepted(tmp_path: Path) -> None:
+    """core 的 MODULE_KEYS 必须认识 battery / mode / online。"""
+    config = make_config(tmp_path, modules={"battery": True, "mode": True, "online": True})
+    assert {"battery", "mode", "online"} <= set(config.modules)
+    assert all(config.modules[key] for key in ("battery", "mode", "online"))
+
+
+def test_unknown_module_key_raises(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="未知配置项"):
+        make_config(tmp_path, modules={"battery_cycle_count": True})
+
+
 def test_make_config_helper_is_valid(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     assert config.server.device_id == "dev_test"
     assert config.modules["disk"] is False
+    assert set(config.enabled_modules()) == ACTIVE_MODULES

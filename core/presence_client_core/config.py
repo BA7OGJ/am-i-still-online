@@ -67,8 +67,17 @@ class ConfigError(ValueError):
     """配置非法。"""
 
 
+#: `%VAR%` 是 Windows 写法；`os.path.expandvars` 只在 Windows 上展开它，
+#: 这里自己补一层，让同一份配置在 Linux 与 Windows 上行为一致。
+_WINDOWS_ENV_PATTERN = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
+
+
 def _expand(path: str) -> str:
-    return os.path.expanduser(os.path.expandvars(path))
+    def _replace(match: re.Match[str]) -> str:
+        return os.environ.get(match.group(1), match.group(0))
+
+    portable = _WINDOWS_ENV_PATTERN.sub(_replace, path)
+    return os.path.expanduser(os.path.expandvars(portable))
 
 
 def _require_mapping(value: Any, label: str) -> dict[str, Any]:

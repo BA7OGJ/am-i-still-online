@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import RecordingRunner
+
 from presence_linux.collectors.power_mode import PowerModeCollector, normalize_mode
 
 

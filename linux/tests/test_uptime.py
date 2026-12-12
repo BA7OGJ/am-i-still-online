@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import make_proc_uptime
+
 from presence_linux.collectors.uptime import UptimeCollector
 
 

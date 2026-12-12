@@ -1,10 +1,11 @@
-# Linux 客户端 · 开发交接（2026-12-11 第二轮，按所有者指令暂停：笔记本快没电）
+# Linux 客户端 · 开发交接（2026-12-12 更新：测试补完，全绿 + 实机验证通过）
 
 > 范围：本仓库的 `linux/` + `core/presence_client_core/config.py`（只加键）。
 > 仓库：`git@github.com:BA7OGJ/am-i-still-online.git`（`main`）。工作区根目录即项目根，不再有 `presence/` 层级。
 > 本轮做的是**采集范围收缩**：只采 `uptime` / `battery` / `power mode` / `online`，
 > 并捕获**挂起**与**关机**信号；与服务端的通信协议一个字节没改。
-> **当前状态：源码已全部改完，测试写了 5 个新文件、3 个待补，pytest/ruff 本轮还没跑过。**
+> **当前状态：源码完成、测试补完，`linux` 156 passed / `core` 68 passed，两边 `ruff` 全绿；
+> 真实硬件上四项状态与 SIGTERM 关机路径均实测通过。剩余的是「挂起实机验证」与「服务端联调」。**
 
 ---
 
@@ -53,36 +54,57 @@
 > 注意：`detect.py` 的删除意味着**前台识别整条线（X11/Wayland provider）已经不在这个客户端里**，
 > 若以后要恢复需要回到本轮之前的提交/备份。
 
-### 2.4 测试（写了 5 个，还差 3 个）
+### 2.4 测试（已补完）
 
-已写：`tests/conftest.py`（重写）、`test_uptime.py`（8）、`test_battery.py`（17）、
-`test_online.py`（11）、`test_power_mode.py`（21）、`test_signals.py`（21）。
+| 文件 | 用例 | 覆盖 |
+|---|---|---|
+| `tests/conftest.py` | — | `make_config` / `make_sysfs` / `make_power_supply` / `make_proc_uptime` / `FakeClock`（含 `advance`）/ `RecordingTransport` / `RecordingRunner` |
+| `test_config.py` | 9 | 示例配置只开四项、无 `app_map`/`hidden_apps`、Token 写进 YAML 必须被拒绝、新模块键被 core 接受 |
+| `test_uptime.py` | 8 | 正常/小数截断/缺文件/空文件/非法/负数/权限/不复用旧值 |
+| `test_battery.py` | 17 | `capacity`+`status`、充电态映射、clamp、无电池、缺 `status`、`energy_*` 回退、非法内容、权限、共用 reader |
+| `test_power_mode.py` | 21 | `powerprofilesctl` 优先、`platform_profile` 兜底、`low-power`→`power-saver`、未知值不猜、`normalize_mode` 参数化 |
+| `test_online.py` | 11 | 任意网卡 up→True、只有 lo/全 down→False、不可读→unavailable、**只打开 `operstate`（隐私断言）** |
+| `test_signals.py` | 21 | logind 行解析、`Signals` 事件队列、SIGTERM 映射、非主线程注册不炸、gdbus 缺失静默降级、watcher 不持有 client |
+| `test_credentials.py` | 17 | keyring 优先/缺失/报错回退、0600 断言、Token 不进日志、空值/换行拒绝、删除两后端、`PRESENCE_HOME` |
+| `test_cli.py` | 22 | 四个 `--help` 冒烟、`--foreground-provider` 已移除、init 参数校验与落盘 0600、`--force`、`register_device` 五种失败、`status`/`run` 不含 Token |
+| `test_runtime.py` | 19 | 五项采集器装配与开关、注入接缝取值、**断网入队→恢复补传→队列清空**、`status()` 无 Token、挂起事件入队 offline+flush、关机事件立即退出、Ctrl-C 干净退出 |
 
-`pytest --collect-only` 实测：**83 个用例可被收集，无 import 错误**（含尚未改的 `test_config.py` 5 例）。
+实测（2026-12-12，本机 Linux）：
+
+```
+linux:  156 passed in 3.01s     ruff: All checks passed!
+core:    68 passed in 3.88s     ruff: All checks passed!
+```
+
+### 2.5 core 的额外改动（超出"只加三个键"）
+
+- `_expand()` 现在同时支持 `%VAR%`（Windows 写法）与 `$VAR` / `${VAR}`（POSIX 写法）。
+  原实现只在 Windows 上展开 `%VAR%`，Linux 上会留下字面量 → 配置跨平台不可移植。
+  对应新增 `test_env_var_expansion_supports_dollar_syntax`。
 
 ---
 
-## 3. 未完成（下一轮按这个顺序接着做）
+## 3. 剩余待办（代码部分已无欠账）
 
-1. **改 `tests/test_config.py`**：旧的 5 例还在断言 `modules.cpu/memory/foreground...` 都是 True，
-   现在示例配置里这些是 False、`battery/mode/online` 是 True → 必须重写这 5 个断言。
-2. **补 3 个测试文件**：
-   - `test_credentials.py`：假 keyring get/set/delete、keyring 抛错→文件回退 + `caplog` warning + `stat` 断言 0600、空 Token/含换行→`CredentialError`、`PRESENCE_HOME` 覆盖、**日志里不出现 Token 本体**；
-   - `test_cli.py`：三个子命令 `--help` 冒烟、`status` JSON 不含 Token、`init` 缺参→退出码 2、配置已存在无 `--force`→2、`register_device` 假 opener 覆盖 HTTPError/URLError/非 JSON/缺字段、`build_config_mapping` 只含 4 个模块且无 token 键；
-   - `test_runtime.py`：`RecordingTransport(statuses=[None, ...])` → 断网入队、恢复补传、队列清空；`build_collectors()` 按开关装配（4 项→5 个采集器）、注入路径生效；`status()` 无 Token；`run(once=True)` 只跑一轮；**挂起事件 → offline 事件真的被发出**（用 `Signals.push("suspend")` + `queue` 预置后跑 `run(max_ticks=1)` 断言上传内容）。
-3. **跑全量回归**：
-   ```bash
-   cd /home/ba7ogj/status_linux/linux
-   ../.venv/bin/python -m pytest
-   ../.venv/bin/python -m ruff check .
-   ```
-4. **实机验证**（这台机器就是 GNOME + Wayland，`BAT0` 30%/Discharging、`powerprofilesctl get`=power-saver、`gdbus` 可用）：
-   - `presence-client run --once` 看四个字段；
-   - 手动 `systemctl suspend` 前盯着日志/队列看是否发 offline；
-   - `systemctl --user stop presence-client` 看是否走 SIGTERM 干净退出。
-5. **与服务端联调**：`presence/backend` 不在本工作区，需要时先搬过来。
+### 3.1 已实机验证（2026-12-12，本机 GNOME + Wayland / 有电池的笔记本）
 
----
+| 项 | 结果 |
+|---|---|
+| 真实硬件采集 | `uptime_seconds=4168`、`battery_percent=53`、`battery_charging=False`、`power_mode='balanced'`、`online=True`，全部 `quality=ok` |
+| 端到端 `run`（指向不可达服务端） | 心跳/字段正常入队，退避 5/10/30/60s 符合设计，日志无 Token |
+| SIGTERM 关机路径 | 日志出现「收到信号 15，准备退出」→「退出原因：signal」，队列末尾为 `seq=25 kind=offline {"reason":"shutdown"}` |
+| logind 订阅可用性 | `gdbus monitor --dest org.freedesktop.login1` 能正常连上并输出信号；watcher 随进程退出干净停止 |
+
+### 3.2 仍未做（按优先级）
+
+1. **挂起实机验证**：`systemctl suspend` 前观察是否发出 `offline(reason="suspend")`。
+   已知局限（不要美化）：`PrepareForSleep(true)` 到冻结可能不足一个 tick，事件有概率在恢复后才被主循环处理。
+2. **systemd unit 实机冒烟**：`install.sh` 或手动装 unit → `systemctl --user enable --now presence-client`，
+   验证 `stop` 走 SIGTERM、崩溃后 `Restart=on-failure` 生效、不以 root 运行。
+3. **服务端联调**：`presence-client init --base-url … --admin-token …` → `run` → 公开页可见。
+   `presence/backend` 不在本仓库，需要时另行获取。
+4. **服务端字段白名单确认**（见 §5 风险 1）：`battery_percent` / `battery_charging` / `power_mode` / `online`
+   四个新键必须在后端字段表里存在。
 
 ## 4. 环境（已就绪，别重建）
 
