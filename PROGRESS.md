@@ -14,11 +14,13 @@
 | 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成并通过测试 |
 | 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建 |
 | 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
-| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **61 passed / Ruff 全绿**；`docs/09` v0.3 与实现同步；验收报告 §4 已补全；**实机验收仍待所有者执行** |
-| 阶段 3 · Linux 客户端 | `clients/linux` | ⏸ **暂缓**（2026-12-11 所有者决定；`docs/10` 保留为恢复时的规格） |
+| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **65 passed / Ruff 全绿**；`docs/09` v0.5 与实现同步；验收报告 §4 已补全；**实机验收仍待所有者执行** |
+| 阶段 3 · Linux 客户端 | `linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
 | 阶段 3 · 集成与交付物 | 配置示例、`.env.example`、README、验收报告、docs 同步 | ✅ **完成**（交付物齐全；实机验收与部署属阶段 5） |
 
 **本轮可交付**：服务端 + 前端 + 客户端核心三块，均有自动化测试与命令证据。
+
+> 👉 **下一个对话从这里接手**：见文末 §10「交接：下一步该做什么」。
 
 ---
 
@@ -174,13 +176,15 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 > 下列只剩「需要外部条件」或「需要所有者决定」的事项。
 
 1. **实机验收（只能所有者做）**：VS Code 前台识别、锁屏 ≤10 秒、常驻内存 < 60 MB / 空闲 CPU < 1%、无管理员权限运行；另有 `dwOperStatus=5` 的链路判定与 `Win+L` 实际行为需真机复验。
-2. **未与真实服务端联调**：客户端只在假传输层验证 409 / 429 / 5xx 与断网补传；`docs/17` §2.5、§2.7 的联调部分仍空。
+2. **联调覆盖不全**：Windows 端已做过一轮真实联调（`run --once`、断网入队、恢复补传、409/200 实测）；
+   仍未压测 429 限流与 5xx 退避，`docs/17` §2.5、§2.7 的联调细项也未逐条勾。
 3. **B1**：管理接口仍用 `PRESENCE_ADMIN_TOKEN`（阶段 4 换密码登录）—— 待所有者接受。
 4. **D2**：键盘统计软件输出形式未定，因此「文件轮询」接入未开工（本地回环 HTTP 接收端已完成并随双开关启停）。
 5. **D3**：`max_backfill` 语义对齐（文档写"丢弃"，实现是"留在队列继续补"）—— 改文档还是改实现？
 6. **D4**：`clients/windows` 未把 `presence-client-core` 声明为依赖，实机需 `PYTHONPATH`；是否改成本地路径依赖？
 7. **上报通道形态未定**：是否把 `heartbeat/fields/offline/keyboard` 合并为单一 `POST /api/v1/report`（所有者 2026-12-11 选择"先不定"，故本轮零改动）。
-8. **Linux**：按 D-L1 冻结；恢复时从 `clients/linux` 49 passed 起步，步骤见 `HANDOFF.md` §3。
+8. **Linux**：自动化已 156 用例（远端另一条线完成并同步到本地）；剩下的只有**实机验证**：
+   真实 `systemctl suspend` 的挂起事件、systemd user 单元启停。`docs/10` 仍是旧规格，需要按现在这份精简实现重写。
 9. 前端默认 API 地址依赖同域 `/api`；跨域部署需 `PRESENCE_CORS_ORIGINS` 或反向代理（阶段 5）。
 10. 未做 `pip-audit` / `npm audit` / `gitleaks`（阶段 5 安全检查）。
 
@@ -473,3 +477,74 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 - 回归：backend **167 passed** · frontend **58 passed** · ruff / tsc 全绿。
 
 
+
+---
+
+## 10. 交接：下一步该做什么（2026-12-12）
+
+### 10.1 一句话现状
+
+阶段 3 的**服务端 / 公开页 / 管理台 / Windows 客户端 / 客户端核心**全部完成并通过自动化；
+**Linux 端**由另一条开发线完成（156 用例）并已同步进仓库；仓库已在 GitHub
+（`BA7OGJ/am-i-still-online`，`main` = `9ece33c`）。剩下的都是**阶段 4/5**，以及只有所有者能做的实机验收。
+
+### 10.2 当前基线（照抄用）
+
+| 套件 | 命令（在对应目录） | 结果 |
+|---|---|---|
+| backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **167 passed** / 全绿 / 33 files no issues |
+| frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **58 passed** / 通过 / 双入口 |
+| core | `..\.venv\Scripts\python -m pytest` | **82 passed** |
+| windows | `..\.venv\Scripts\python -m pytest` | **65 passed** |
+| linux | `..\.venv\Scripts\python -m pytest` | 156 用例（Windows 上 2 条 `0600` 断言不适用） |
+
+### 10.3 三条候选路径（按建议顺序）
+
+**A. 实机验收（约 15 分钟，只有你能做）** ← 建议先做
+关掉 `docs/17` §2.5 里还剩的 ⏸：VS Code 前台名是否正确、锁屏 ≤10 秒、常驻内存 < 60 MB / 空闲 CPU < 1%、
+无管理员权限可运行、网络 `dwOperStatus=5` 判定。做完这一项，阶段 3 才算真正盖章。
+
+**B. 收尾决策（各 10 分钟，纯拍板 + 改一两行）**
+- **D3** `max_backfill`：文档写"其余丢弃"，实现是"留队列继续补"——改文档还是改实现？
+- **D4** `clients/windows` 没声明 `presence-client-core` 依赖，实机需 `PYTHONPATH`——要不要改成 `file:../core`？
+- **B1** 管理接口继续用 `PRESENCE_ADMIN_TOKEN`，还是阶段 4 换密码登录？
+- **上报通道**：4 个端点是否合并成单一 `POST /api/v1/report`（一直悬着）。
+
+**C. 阶段 4（真正的下一块功能）**
+1. `activity_events` 落库 + 公开接口 `timeline` 由 `null` 变成真数据（前端组件已就绪，等数据）；
+2. **SSE 实时推送**（降级到现在的 15 秒轮询）；
+3. **管理员密码登录 + 会话**（替代 `PRESENCE_ADMIN_TOKEN`）；
+4. legacy `GET /api/v1/set`、YAML 批量导入；
+5. （更后面）Android 客户端。
+
+**D. 管理台补完（非阻塞）**：应用白名单编辑、审计日志、数据导出/清空、文案与阈值编辑。
+
+### 10.4 新对话开场提示词（可直接粘贴）
+
+```text
+继续 Personal Presence Dashboard（工作目录 D:\森林status）。
+
+先读这三份，不要凭记忆：
+- presence/PROGRESS.md —— 尤其 §1 状态表、§5 未解决问题、§10 交接
+- presence/agent.md —— 阶段划分与隐私红线（最高优先级）
+- presence/UI.md —— 前端技术栈与定制方式
+
+当前事实：
+- 阶段 3 全部完成：backend 167 / frontend 58 / core 82 / windows 65 / linux 156 用例
+- 仓库 https://github.com/BA7OGJ/am-i-still-online（main），本地与远端已同步
+- 本地布局 presence/{backend,frontend,clients/{core,linux,windows},docs}
+  ↔ 仓库布局 {backend,frontend,core,linux,clients/windows,docs}
+- 推送走工作副本 D:\森林status\presence-push（与仓库同布局），本地 presence/ 不要 git init
+
+本轮要做：<在这里写你要做的事，例如「阶段 4：activity_events + timeline」>
+
+约束：中文文档与注释；隐私红线不得放宽；不要动 linux/（另一条线）；
+改动完成后跑对应测试并把结果写回 PROGRESS.md。
+```
+
+### 10.5 每次收尾的纪律（免得下次又要考古）
+
+1. 改动完必须跑受影响套件的测试，**把数字写回 `PROGRESS.md`**；
+2. 决策变化写进 §2 / §4，不要只留在对话里；
+3. 推送走 `presence-push`，提交前确认 `git diff --cached -- linux/` 为空；
+4. `linux/` 是另一条开发线，任何情况下不覆盖。
