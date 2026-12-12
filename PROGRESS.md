@@ -525,6 +525,11 @@ GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处）
 `keyboard_active=True`、`keyboard_rate_kpm=52.0`；上报 payload 只有这两个值，
 用 `json.dumps` 检查不含任何逐键信息。`presence-client config-gui --help` 退出码 0。
 
+**已推送**：本记录与 33 个文件（26 改 + 7 新）已推送到 `origin/main`，提交 **`83a6f11`**
+（`e2c45c8..83a6f11`，快进，无强推）。推送前在**仓库布局**（工作副本 `presence-push/`）复跑：
+backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:linux` 树哈希
+`a17aee0c…a687` 推送前后一致（`linux/` 零改动）；暂存区无 Token、`.env`、venv 或缓存文件。
+
 **未完成 / 待所有者**
 
 - ⏸ 实机：真实 KeyStats 运行时，公开页 1 分钟内变「活跃」、停手后回落；
