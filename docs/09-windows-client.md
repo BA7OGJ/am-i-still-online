@@ -116,7 +116,7 @@ clients/windows/
 │   ├── __main__.py / __init__.py
 │   ├── win32.py
 │   ├── collectors/ (cpu, memory, disk, foreground, screen_lock, network, last_input, uptime,
-│   │                keyboard ← KeyStats 累计计数, guard)
+│   │                keyboard ← KeyStats 累计计数 + 平均敲击速度（每分钟结算）, guard)
 │   ├── runtime.py / cli.py
 │   ├── keyboard_settings.py  # 键盘配置的纯逻辑（读写/校验，无 tkinter）
 │   ├── gui.py                # 键盘接入配置窗口（tkinter；导入时不建窗）
@@ -156,3 +156,7 @@ clients/windows/
 | v0.4 | 2026-12-11 | §3 补窗口标题分支：`show_window_title: true` 时才调 `GetWindowTextW`，经 `sanitize_window_title` 清洗后作为 `foreground.title` 上报；标题关键词仅在本机纠偏分类 |
 | v0.5 | 2026-12-12 | §2 `gpu_percent` 行改为「服务端已于 2026-12-12 移除该字段」：`backend/app/db/seed.py` 不再内置，启动时会清理已删除的内置字段；客户端无采集器，`modules.gpu` 为保留项，启用也不上报。 |
 | v0.6 | 2026-12-12 | §2/§5 新增键盘活动接入（`docs/11` 方式 B）：只读 KeyStats `daily_stats.json` 的当日累计 `keyPresses`，本地换算成 `keyboard_active`（bool, public）与 `keyboard_rate_kpm`（float, private）；`keyboard.source` 三选一，`config-gui` 提供图形配置；§9 目录补 `collectors/keyboard.py`、`keyboard_settings.py`、`gui.py` 与两个测试文件。 |
+
+| v0.7 | 2026-12-12 | §2/§5 增补平均敲击速度：新增采集器 `keyboard_avg_kpm`（`interval_seconds=60`），
+由 core 的 `MinuteAverage` 每满 `keyboard.sample_seconds`（默认 60）结算一次；说明该配置键**目前只能手改 YAML**，
+`config-gui` 仍未暴露（Python 3.12 无 tkinter 时 GUI 本就不可用）。 |

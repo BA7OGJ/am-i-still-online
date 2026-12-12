@@ -55,15 +55,17 @@
 
 | 方法 | 路径 | 鉴权 | 状态 |
 |---|---|---|---|
-| GET | `/healthz` | 无 | ✅ |
+| GET | `/healthz` | 无 | ✅（`{status,version}`） |
 | GET | `/readyz` | 无 | ✅（存储异常时 `503`） |
 
 ### 4.2 公开查询
 
 | 方法 | 路径 | 鉴权 | 状态 |
 |---|---|---|---|
-| GET | `/api/v1/public/presence` | 无 | ✅ |
+| GET | `/api/v1/public/presence` | 无 | ✅（含 `theme` / `ui` / `page` 配置块） |
 | GET | `/api/v1/public/devices` | 无 | ✅ |
+| GET | `/api/v1/public/version` | 无 | ✅（版本回报：`name/version/api/commit/built_at`） |
+| GET | `/api/v1/public/whoami` | 无 | ✅（访客自己的 IP + UA 粗分类，不落库） |
 | GET | `/api/v1/public/stream`（SSE） | 无 | ⬜ 阶段 4；当前公开页轮询 |
 
 ### 4.3 设备上报
@@ -141,7 +143,7 @@ curl -sS "$BASE/public/presence"
 ## 6. 字段 registry
 
 - 入口：`GET /api/v1/admin/fields`（管理员 Bearer）。
-- 权威定义：`backend/app/db/seed.py::BUILTIN_FIELDS`，当前 **21 个内置键**。
+- 权威定义：`backend/app/db/seed.py::BUILTIN_FIELDS`，当前 **22 个内置键**。
 - 完整字段表（key / 类型 / 隐私 / ttl / 最小间隔 / 取值约束）见
   [05-api-spec.md §7](../05-api-spec.md#7-字段-registry21-个内置键)。
 - 不存在公开的 registry 接口（registry 含隐私级别与停用字段，不对外暴露）。

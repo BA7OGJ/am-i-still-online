@@ -196,36 +196,65 @@ cd linux && pytest && ruff check .
 | [`docs/06`](docs/06-client-protocol.md) | 客户端协议与本地脱敏规则 |
 | [`docs/08`](docs/08-privacy-security.md) | 隐私与安全设计（含窗口标题例外条款） |
 | [`docs/09`](docs/09-windows-client.md) / [`docs/10`](docs/10-linux-client.md) | 两端客户端实现说明 |
-| [`docs/13`](docs/13-admin-console.md) | 管理后台 |
+| [`docs/07`](docs/07-activity-analysis.md) | 活动判定（含状态文案规则） |
+| [`docs/11`](docs/11-keyboard-stats.md) | 键盘统计接入（KeyStats / 本地推送） |
+| [`docs/12`](docs/12-web-ui.md) / [`docs/13`](docs/13-admin-console.md) | 公开页 / 管理台 |
+| [`docs/api/README.md`](docs/api/README.md) | **API 入口**：端点清单与实现状态矩阵 |
+| [`docs/clients/README.md`](docs/clients/README.md) | **三端接入契约（唯一权威）** |
+| [`docs/15`](docs/15-deployment.md) / [`deploy/README.md`](deploy/README.md) | 部署设计与可执行步骤 |
 | [`docs/17`](docs/17-testing.md) | 测试矩阵与发布门槛 |
+| [`PROGRESS.md`](PROGRESS.md) | 进度 / 决策 / 偏差 / 交接记录 |
 | [`UI.md`](UI.md) | UI 技术栈与定制指南 |
 
 ---
 
-## 版本管理约定
+## 仓库目录结构
 
-本地开发目录（`presence/`）与仓库布局有一处映射，推送时按此对照：
+以远端仓库 `origin/main` 为准（`git ls-tree HEAD` 实测，2026-12-12）：
+
+```
+presence/
+├── backend/                 # FastAPI 服务端：app/ + Alembic 迁移 + tests/
+│   ├── app/                 # main/config/db/auth/ingest/analysis/presence/privacy/api
+│   ├── migrations/          # Alembic 版本（0001_initial…）
+│   ├── Dockerfile           # 非 root（uid 10001）+ 构建期版本注入（BUILD_COMMIT/TIME）
+│   └── tests/               # 219 用例（含三端契约测试）
+├── frontend/                # Preact + Vite，双入口：index.html（公开页）/ admin.html（管理台）
+│   ├── src/components/      # 公开页组件（Hero/DeviceCard/ThemePanel/Footer/VisitorCard/PskReport…）
+│   ├── src/admin/           # 管理台（views/ + api.ts + theme.ts + styles/）
+│   ├── src/lib/             # theme / inject / visitor / format / debounce
+│   └── tests/               # 182 用例（vitest + jsdom）
+├── core/                    # 跨平台共享客户端核心 presence_client_core（唯一权威位置）
+├── clients/
+│   ├── windows/             # Windows 客户端 presence_win（9 个采集器 + 托盘 + 配置 GUI）
+│   └── android/             # Android 接入预留（仅契约与目录约定，未实现）
+├── linux/                   # Linux 客户端 presence_linux（独立开发线，见 linux/HANDOFF.md）
+├── docs/                    # 设计文档 00–18
+│   ├── api/README.md        # API 入口：端点清单 + 实现状态矩阵 + 最小示例
+│   └── clients/             # 三端接入契约（唯一权威）+ android.md
+├── deploy/                  # 部署交付物：OpenResty 站点、离线包使用说明
+├── scripts/                 # 运维脚本（make_deploy_bundle.py）
+├── config/                  # presence.example.yaml
+├── demo/                    # 静态原型 index.html
+├── docker-compose.yml       # 容器编排（presence-api 单服务，仅监听 127.0.0.1:18080）
+├── .env.example             # 环境变量模板（含 BUILD_INFO 版本注入说明）
+├── agent.md                 # 给 AI 代理的工作约定（隐私红线、部署硬约束）
+├── UI.md                    # 前端技术栈、设计令牌与定制指南
+├── PROGRESS.md              # 进度 / 决策 / 偏差 / 交接（权威记录）
+├── ACCEPTANCE-stage3.md     # 阶段 3 验收清单
+└── README.md
+```
+
+## 本地工作副本 ↔ 仓库布局
+
+源码以仓库为准；本地开发目录 `D:\森林status\presence\` 只有两处名字不同：
 
 | 本地 | 仓库 |
 |---|---|
 | `clients/core/` | `core/` |
 | `clients/linux/` | `linux/` |
-| `clients/windows/` | `clients/windows/` |
-| 其余目录与根文件 | 同名 |
+| `clients/windows/`、`backend/`、`frontend/`、`docs/`、`deploy/`、`scripts/`、`config/`、`demo/` | 同名 |
 
-`core/` 是共享核心的**唯一**权威位置；`clients/core/` 只是本地工作副本，避免出现两份不同步的核心。
-
----
-
-## 本地工作目录说明
-
-本文件描述的是**仓库布局**。本地工作副本 `presence/` 的目录名对应关系：
-
-| 本地 | 仓库 |
-|---|---|
-| `clients/core/` | `core/` |
-| `clients/linux/` | `linux/` |
-| `clients/windows/` | `clients/windows/` |
-| `backend/`、`frontend/`、`docs/`、`config/`、`demo/` | 同名 |
-
-推送走工作副本 `D:\森林status\presence-push`（与仓库同布局），不要直接在本目录 `git init`。
+`core/` 是共享核心的**唯一**权威位置，`clients/core/` 只是本地镜像，避免出现两份不同步的核心。
+推送走工作副本 `D:\森林status\presence-push`（与仓库同布局），不要在本目录 `git init`；
+`presence/data/`、`frontend/dist/`、`.venv/`、`node_modules/` 均不纳入版本控制。

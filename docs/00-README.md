@@ -12,7 +12,7 @@
 | 02 | [02-tech-selection.md](02-tech-selection.md) | 技术选型与语言理由 | 1 | 草案 |
 | 03 | [03-architecture.md](03-architecture.md) | 系统架构、数据流、隐私流水线 | 2 | 草案 |
 | 04 | [04-data-model.md](04-data-model.md) | 数据库结构、字段元模型、保留策略 | 2 | 草案 |
-| 05 | [05-api-spec.md](05-api-spec.md) | REST 接口契约、21 字段表与实现状态（SSE 为规划） | 2 | 已对齐实现（阶段 3） |
+| 05 | [05-api-spec.md](05-api-spec.md) | REST 接口契约、22 字段表与实现状态（SSE 为规划） | 2 | 已对齐实现（阶段 3） |
 | 06 | [06-client-protocol.md](06-client-protocol.md) | 客户端上报协议、防重放、补传队列 | 2 | 草案 |
 | 07 | [07-activity-analysis.md](07-activity-analysis.md) | 活动状态机与判定规则 | 2 | 草案 |
 | 08 | [08-privacy-security.md](08-privacy-security.md) | 隐私边界、公开过滤、威胁模型 | 2 | 草案 |
@@ -26,6 +26,9 @@
 | 16 | [16-operations.md](16-operations.md) | 安装、升级、卸载、备份、故障排查 | 5 | 草案 |
 | 17 | [17-testing.md](17-testing.md) | 测试矩阵与验收标准 | 5 | 草案 |
 | 18 | [18-linux-client-development.md](18-linux-client-development.md) | Linux 实机开发与调试指南 | 3 | 已过期（范围已收缩，见 `linux/HANDOFF.md`） |
+
+> 仓库目录结构以 [`../README.md`](../README.md) 的「仓库目录结构」为准；本文档内所有路径都是**仓库相对路径**
+> （`core/`、`linux/`、`clients/windows/`），本地工作副本的 `clients/core`、`clients/linux` 只是镜像。
 
 ### 实现状态与接入契约（2026-12-12 起）
 

@@ -22,58 +22,73 @@
 
 ```
 /opt/presence/
-├── docker-compose.yml        # 本项目编排文件
-├── .env                      # 环境变量（不入库，权限 0600）
-├── .env.example              # 模板（入库）
-├── backend/                  # 服务端源码与 Dockerfile
-├── frontend/                 # 前端源码
-├── clients/
-│   ├── windows/
-│   └── linux/
-├── config/
-│   └── presence.yaml         # 批量配置（见 13）
-├── data/                     # SQLite 数据文件（卷挂载，权限 0700）
-│   └── presence.db
-├── backups/                  # 本地备份
-└── docs/                     # 本套文档副本
+├── docker-compose.yml        # 本项目编排（固定项目名 presence，单服务 api）
+├── .env                      # 环境变量（不入库，权限 0600；末尾追加 BUILD_INFO 两行）
+├── BUILD_INFO                # 离线包生成的版本信息（cat >> .env 用）
+├── backend/                  # 服务端源码 + Dockerfile（构建上下文）
+├── frontend-dist/            # 前端构建产物（复制到 /srv/presence/dist 由 OpenResty 服务）
+├── deploy/openresty/         # 站点配置：presence.conf + presence-zones.conf
+└── data/                     # SQLite 数据文件（属主 10001、权限 0700）
+    └── presence.db
 ```
+
+> 服务器上**不需要** Node.js：前端产物在打包机（或本机）构建后随离线包带过去。
+> Linux / Windows 客户端源码不进服务器目录，客户端装在自己机器上。
 
 ## 3. 容器设计
 
 ```yaml
-# /opt/presence/docker-compose.yml（示意，详细版在仓库中）
+# /opt/presence/docker-compose.yml（实际交付版，节选；完整文件见仓库根）
+name: presence                     # 固定项目名，绝不与服务器上已有容器/网络/卷重名
+
 services:
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      args:                            # 网络受限时在 .env 里换镜像源，不用改 Dockerfile
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        BUILD_COMMIT: ${PRESENCE_BUILD_COMMIT:-}   # 版本回报：/api/v1/public/version
+        BUILD_TIME: ${PRESENCE_BUILD_TIME:-}
+    image: presence-api:0.1.0
+    container_name: presence-api
     restart: unless-stopped
-    env_file: .env
+    env_file: [.env]
+    environment:
+      PRESENCE_DATA_DIR: /app/data
+      PRESENCE_DB_URL: sqlite+pysqlite:////app/data/presence.db
+      TZ: Asia/Shanghai
     volumes:
-      - ./data:/app/data
-      - ./config:/app/config:ro
-    networks: [presence_internal]
-    expose: ["8000"]                 # 仅容器网络，不映射宿主机端口
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      - ./data:/app/data               # 唯一需要持久化的目录
+    ports:
+      - "127.0.0.1:${PRESENCE_API_PORT:-18080}:8000"   # 只绑回环，公网不可达
     read_only: true
     tmpfs: [/tmp]
     security_opt: ["no-new-privileges:true"]
-    user: "10001:10001"
-
-  web:
-    build: ./frontend               # 多阶段：构建产物打入 nginx:alpine 或仅输出到 volume
-    restart: unless-stopped
-    volumes:
-      - ./frontend/dist:/usr/share/nginx/html:ro
-    networks: [presence_internal]
-    expose: ["80"]
-
-networks:
-  presence_internal:
-    driver: bridge
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits: { memory: 256m, cpus: "0.50" }
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 ```
+
+要点：
+
+- **只有一个容器**：静态产物由宿主机 OpenResty 直接服务（`/srv/presence/dist`），
+  所以没有 `web` 容器、没有 Node 运行时、没有额外的 nginx 镜像；
+- **不映射任何公网端口**：`127.0.0.1:18080` 只给本机 OpenResty / cloudflared 用；
+- SQLite 在 `./data` 卷里；不引入 PostgreSQL / Redis / 消息队列；
+- 非 root（uid 10001）、只读根文件系统、`no-new-privileges`、`cap_drop: ALL`；
+- 版本回报靠构建期 `BUILD_COMMIT`/`BUILD_TIME` 注入，服务器上 `cat BUILD_INFO >> .env` 即可。
 
 要点：
 
@@ -119,81 +134,82 @@ PRESENCE_LOG_FORMAT=json
 **只新增文件**，例如 `/etc/openresty/sites-available/presence.conf`（或你现有的 `conf.d/` 目录），**不修改** `nginx.conf` 与其他站点。
 
 ```nginx
-# /etc/openresty/conf.d/presence.conf
+# /etc/openresty/conf.d/presence.conf   （实际交付版见 deploy/openresty/presence.conf）
 server {
-    listen 127.0.0.1:8080;                    # 仅本机，由 Cloudflare Tunnel 转入
-    server_name status.example.com;
+    listen 127.0.0.1:8080;                 # 仅本机，由 Cloudflare Tunnel 转入
+    server_name status.example.com;        # ← 改成你的域名
 
-    # 安全响应头
-    add_header X-Content-Type-Options nosniff always;
-    add_header Referrer-Policy strict-origin-when-cross-origin always;
-    add_header Strict-Transport-Security "max-age=31536000" always;
+    # 真实访客 IP（cloudflared 把访客 IP 放在 CF-Connecting-IP）
+    set_real_ip_from 127.0.0.1;
+    real_ip_header CF-Connecting-IP;
 
-    # 公开页静态资源：长缓存（带 hash 文件名）
-    location /assets/ {
-        proxy_pass http://presence-web:80;     # 或 127.0.0.1:<映射端口>
+    # 安全响应头（注意：location 里再写 add_header 会丢掉这些，别在子块里重复）
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "geolocation=(), camera=(), microphone=()" always;
+
+    client_max_body_size 16k;              # 与服务端 PRESENCE_MAX_BODY_BYTES 一致
+
+    # ---- 前端静态产物（构建好的 dist/）----
+    root /srv/presence/dist;
+    index index.html;
+
+    location / {                           # SPA 兜底；HTML 不缓存，发版即时生效
+        try_files $uri $uri/ /index.html;
+        expires -1;
+    }
+
+    location /assets/ {                    # 文件名带 hash，可长缓存
         expires 30d;
-        add_header Cache-Control "public, immutable";
+        access_log off;
     }
 
-    # 公开页 HTML：短缓存
-    location = / {
-        proxy_pass http://presence-web:80;
-        add_header Cache-Control "no-cache";
+    # ---- 管理台：务必再加一层网络级保护（IP 白名单 / Cloudflare Access / Basic Auth）----
+    location = /admin.html {
+        # allow 203.0.113.10;  deny all;
     }
 
-    # 公开 API：短 TTL + 限流
+    # ---- API：反代到容器（只绑回环的那个端口）----
     location /api/v1/public/ {
         limit_req zone=presence_public burst=40 nodelay;
-        proxy_pass http://presence-api:8000;
+        proxy_pass http://127.0.0.1:18080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
-        proxy_set_header X-Real-IP $http_cf_connecting_ip;
-        proxy_buffering off;                  # SSE 必须关闭缓冲
-        proxy_read_timeout 3600s;
-        add_header Cache-Control "public, max-age=5";
+        proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
+        proxy_buffering off;
+        expires 5s;
     }
 
-    # SSE 单独路径，关闭缓冲
+    # SSE（阶段 4；当前公开页是轮询，这条留着不冲突）
     location = /api/v1/public/stream {
-        proxy_pass http://presence-api:8000;
+        proxy_pass http://127.0.0.1:18080;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
         proxy_buffering off;
         proxy_cache off;
         proxy_read_timeout 3600s;
-        proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
     }
 
-    # 设备上报：严格限流，不缓存
+    # ---- 设备上报：严格限流、不缓存 ----
     location /api/v1/devices/ {
         limit_req zone=presence_ingest burst=20 nodelay;
-        proxy_pass http://presence-api:8000;
+        proxy_pass http://127.0.0.1:18080;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+        proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
         client_max_body_size 16k;
     }
 
-    # 管理接口：可选 IP 白名单，并依赖 Cloudflare Access
+    # ---- 管理接口：可选 IP 白名单，并依赖 Cloudflare Access ----
     location /api/v1/admin/ {
-        # allow 你的固定 IP; deny all;   # 可选
-        proxy_pass http://presence-api:8000;
+        # allow 你的固定 IP; deny all;
+        proxy_pass http://127.0.0.1:18080;
         proxy_set_header Host $host;
         client_max_body_size 1m;
     }
 
-    # 管理后台前端
-    location /admin/ {
-        proxy_pass http://presence-web:80;
-    }
-
-    # 旧 legacy 端点：默认关闭，由后端开关决定
-    location = /api/v1/set {
-        limit_req zone=presence_ingest burst=10 nodelay;
-        proxy_pass http://presence-api:8000;
-    }
-
-    # 健康检查：不对外暴露
+    # 健康检查：不对外暴露（本机 127.0.0.1:18080 仍可自检）
     location ~ ^/(healthz|readyz)$ {
         deny all;
         return 404;
@@ -294,8 +310,7 @@ sudo cp -a ~/.cloudflared /root/backup-cloudflared-$(date +%F)
 
 | 资源 | 估算 |
 |---|---|
-| API 容器 | 内存 ~120 MB，CPU 空闲接近 0 |
-| Web 容器 | 内存 ~10 MB |
+| API 容器（唯一容器） | 内存上限 256 MB（实测 ~120 MB），CPU 空闲接近 0 |
 | SQLite 数据 | < 50 MB |
 | 磁盘（含镜像） | ~400 MB |
 

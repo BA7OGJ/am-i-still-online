@@ -41,7 +41,7 @@ cd clients\windows\installer
 ### 2.2 Linux
 
 ```bash
-cd clients/linux
+cd linux
 ./install.sh --server https://status.example.com/api/v1 --device-id dev_linux01
 systemctl --user enable --now presence-client
 systemctl --user status presence-client

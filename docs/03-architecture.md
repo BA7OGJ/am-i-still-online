@@ -61,33 +61,40 @@
 ## 3. 服务端模块划分（模块化单体）
 
 ```
-presence-server/
+backend/
 ├── app/
-│   ├── main.py            # FastAPI 应用工厂、路由挂载、中间件
-│   ├── config.py          # 环境变量 + YAML 配置加载与校验
-│   ├── db/                # SQLAlchemy 模型、会话、迁移
-│   ├── auth/              # 设备 Token、管理员鉴权、限流、防重放
-│   ├── devices/           # 设备注册、心跳、离线判定
-│   ├── ingest/            # 上报接收、schema 校验、去重、落库
+│   ├── main.py            # FastAPI 应用工厂、路由挂载、中间件、生命周期
+│   ├── config.py          # 环境变量加载与严格校验（PRESENCE_*）
+│   ├── middleware.py      # request_id / 访问日志 / body 上限 / 异常包装
+│   ├── errors.py          # 统一错误结构 {error:{code,message,request_id}}
+│   ├── logging_setup.py   # JSON 日志、secret 脱敏
+│   ├── build_info.py      # 版本回报（name/version/api/commit/built_at）
+│   ├── ua.py              # User-Agent 粗分类（桌面/手机/平板/爬虫）
+│   ├── settings_store.py  # 设置组读写（代码默认值 + 数据库覆盖合并）
+│   ├── db/                # 模型、会话、Alembic 桥接、内置种子数据
+│   ├── auth/              # 设备 Token、管理员鉴权、限流、防重放（seq/nonce/时间戳）
+│   ├── api/               # 路由层：routes_public / routes_ingest / routes_admin / routes_health
+│   ├── ingest/            # 上报接收、schema 校验、取值范围、去重、落库
 │   ├── analysis/          # 活动状态机（见 07）
-│   ├── privacy/           # 公开字段过滤器、隐私模式
-│   ├── presence/          # 手动状态覆盖、总体状态计算
-│   ├── realtime/          # SSE 广播
-│   ├── admin/             # 管理接口
-│   ├── retention/         # 定期清理、导出、清空
-│   └── legacy/            # 旧 /set 兼容适配器
-├── migrations/            # Alembic
-└── tests/
+│   ├── presence/          # 总体状态计算、手动状态覆盖
+│   └── privacy/           # 公开序列化白名单、状态文案规则、隐私模式
+├── migrations/            # Alembic 版本（0001_initial…）
+├── Dockerfile             # 非 root（uid 10001）、只读根文件系统
+└── tests/                 # 契约 / 隐私 / 上报 / 分析 / 管理接口测试
 ```
+
+> SSE（`realtime/`）、旧 `/set` 兼容层（`legacy/`）、定期清理（`retention/`）**尚未实现**，
+> 规划见 `docs/05` §5.3 与 `PROGRESS.md` 的待办；当前目录树里没有这些模块。
 
 模块之间通过**服务层函数**通信，不跨模块直接查表，便于日后拆分。
 
 ## 4. 客户端模块划分
 
 ```
-client-core/               # 跨平台共享：协议、队列、脱敏、配置、补传
-client-windows/            # 采集适配器 + 托盘 + 自启动
-client-linux/              # 采集适配器（X11/GNOME/KDE/Wayland）+ systemd
+core/                      # 跨平台共享：协议、队列、脱敏、配置、补传、键盘计数
+clients/windows/           # presence_win：采集适配器 + 托盘 + 配置 GUI
+linux/                     # presence_linux：采集适配器（X11/GNOME/Wayland）+ systemd 用户服务
+clients/android/           # 预留：仅接入契约与目录约定，未实现
 ```
 
 `client-core` 是本项目最值得投入的一层：所有平台共用同一份上报协议、队列与脱敏规则，平台差异只体现在采集适配器上。
@@ -96,14 +103,18 @@ client-linux/              # 采集适配器（X11/GNOME/KDE/Wayland）+ systemd
 
 ```
 Debian 服务器
-├── OpenResty（已有，仅新增一个站点配置文件）
+├── OpenResty（已有，仅新增一个站点配置文件 presence.conf）
 ├── Cloudflare Tunnel（已有，新增一条 ingress 规则）
-├── 已有 Docker 服务（不动）
-└── presence 项目 (/opt/presence)
-    ├── api 容器（FastAPI，仅监听 Docker 内网）
-    ├── web 静态文件（挂载到 OpenResty 的 root）
-    └── db（SQLite 文件卷；PG 为可选服务，不暴露端口）
+├── 已有 Docker 服务（不动，不执行全局 prune）
+└── /opt/presence
+    ├── presence-api 容器（FastAPI；非 root uid 10001、只读根文件系统、
+    │   仅绑定 127.0.0.1:18080，不监听 0.0.0.0）
+    ├── frontend/dist（静态文件，复制到 /srv/presence/dist 由 OpenResty 直接服务）
+    └── data/（SQLite 文件，属主 10001、权限 0700；PostgreSQL 为可选，不暴露端口）
 ```
+
+公开页与管理台都由同一份 `dist/` 提供：`/` → `index.html`，`/admin` → `admin.html`，
+`/api/` 反代到 `127.0.0.1:18080`。JSON 版本回报走 `GET /api/v1/public/version`。
 
 ## 6. 关键非功能要求
 

@@ -305,3 +305,4 @@ def push(counts: dict):
   前者是**一分钟粒度的平均值**（给条件文案用）。两者独立上报、互不影响。
 
 > 服务端字段定义：`keyboard_avg_kpm`（float, private, ttl 120, min_interval 60）。
+> `keyboard.sample_seconds` 目前**只能手改 YAML**（`config-gui` 未暴露该键），取值 30–600。
