@@ -376,13 +376,13 @@ def main() -> int:
         return 1
 
     data_dir = ROOT / "data" / f"smoke-{uuid.uuid4().hex[:8]}"
-    data_dir.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
         "PRESENCE_DATA_DIR": str(data_dir),
         "PRESENCE_ADMIN_TOKEN": ADMIN_TOKEN,
         "PRESENCE_LOG_LEVEL": "warning",
     }
+    data_dir.mkdir(parents=True, exist_ok=True)
     base = f"http://127.0.0.1:{args.port}"
     print(f"启动临时实例：{base}  数据目录：{data_dir}")
     process = subprocess.Popen(
@@ -415,7 +415,15 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             process.kill()
         if not args.keep:
-            shutil.rmtree(data_dir, ignore_errors=True)
+            # Windows 上 SQLite 的 -wal/-shm 句柄可能比进程晚一拍释放，重试几次。
+            for attempt in range(5):
+                try:
+                    shutil.rmtree(data_dir)
+                    break
+                except OSError:
+                    if attempt == 4:
+                        print(f"临时目录没删干净（可手动删）：{data_dir}")
+                    time.sleep(0.4)
 
     failed = [name for ok, name in RESULTS if not ok]
     print("\n" + "=" * 60)
