@@ -4,7 +4,7 @@
 朋友打开公开页面，能在几秒内大致判断你现在是否在用手机或电脑、是否适合联系你。
 
 
->基于https://github.com/sleepy-project/sleepy#preview的灵感做的，个人感觉有点重复造轮子了。 
+>基于https://github.com/sleepy-project/sleepy#preview    的灵感做的，个人感觉有点重复造轮子了。 
 >这个项目使用了大量的agent辅助制作完成，以下是协作开发的模型：gpt 5.6luma（写服务端的core），claude opus5.5提供部分提示词和ui设计（其实是作者的账号被ban了），deepseek 4.1flash 1017（最大的苦力），qwen 4max（打包服务端和调试）  
 
 >参演的agent工具有：deepseek harness，codex，opencode，claude code
