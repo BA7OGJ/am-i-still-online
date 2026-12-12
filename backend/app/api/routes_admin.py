@@ -12,11 +12,11 @@ import json
 import re
 import secrets
 import time
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_config, get_session
@@ -431,7 +431,13 @@ def delete_field(key: str, session: Session = Depends(get_session)) -> dict[str,
     row = _field_or_404(session, key)
     if row.builtin:
         raise bad_request("内置字段不支持删除，请改为停用（privacy=hidden）")
-    removed = session.execute(delete(DeviceField).where(DeviceField.field_key == key)).rowcount
+    # DML 的 execute() 运行时返回 CursorResult（有 rowcount），但 Session.execute 的
+    # 签名声明为 Result[Any]，mypy 看不到 rowcount。这里按实参类型收窄，行为不变：
+    # rowcount 仍是本次 DELETE 命中的行数。
+    removed = cast(
+        "CursorResult[Any]",
+        session.execute(delete(DeviceField).where(DeviceField.field_key == key)),
+    ).rowcount
     session.delete(row)
     session.commit()
     return {"ok": True, "key": key, "removed_values": removed or 0}

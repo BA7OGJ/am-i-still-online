@@ -336,6 +336,80 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 
 ---
 
+### W10 · 接入 GitHub 远程仓库 —— ✅ 已完成（2026-12-12）
+
+**仓库**：`git@github.com:BA7OGJ/am-i-still-online.git`（main）· 最新提交 **46774e6**
+
+**推送前发现的远端并行提交**：`81a0b36`（Linux 线）「补完客户端测试并修复 core 的跨平台环境变量展开」。
+它改了 `core/config.py` 的 `_expand()` 并新增了 `test_env_var_expansion_supports_dollar_syntax`。
+**不能简单覆盖**，否则会丢掉这个真修复。处理方式：把修复移植进本地 core 并扩展为双向语法：
+
+| 语法 | 原来 | 现在 |
+|---|---|---|
+| `%VAR%` | 仅 Windows 展开 | 两个平台都展开 |
+| `$VAR` / `${VAR}` | 仅 POSIX 展开 | 两个平台都展开 |
+
+core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
+
+**布局映射**（已写入本地 `README.md` 末尾）：
+
+| 本地 `clients/core` | 仓库 `core/` |
+|---|---|
+| 本地 `clients/linux` | 仓库 `linux/`（远端为准，本地已同步到最新） |
+| 本地 `clients/windows` | 仓库 `clients/windows/` |
+
+`clients/windows/pyproject.toml` 的 `pythonpath` 改成 `["../core", "../../core"]`，两种布局都能跑。
+
+**linux/ 零改动**：`.gitattributes` 声明 `linux/** -text`（连换行都不归一化），
+推送前后 `git rev-parse origin/main:linux` 均为 `86afa023…d216790` —— 字节级未变。
+
+**推送内容**：160 files changed / +22814 −74；仓库 193 个文件。
+`backend/`、`frontend/`、`docs/`、`config/`、`demo/`、`clients/windows/`、验收报告与进度记录一次接入；
+`README.md` 合并远端 Linux 自述（四项采集 + 挂起/关机信号 + 安装脚本）与全项目说明。
+
+**校验**（在推送树 `presence-push/` 内跑，即仓库真实布局）：
+`core/` **82 passed** · `linux/` **156 用例**（Windows 上 2 条 `0600` 断言不适用）·
+`clients/windows/` **65 passed** · 工作区干净、无 `.venv`/`data`/`dist` 混入。
+
+**遗留**：本地 `presence/` 仍未 `git init`（布局与仓库差一层 `clients/`，需要重排才能一一对应）；
+日常推送用工作副本 `D:\森林status\presence-push`。
+
+---
+
+### W11 · 同步远端（键值管理 + 移除 GPU）—— ✅ 已完成（2026-12-12）
+
+**远端新增两个提交**（`46774e6..c43218f`，25 文件 / +983 −38）：
+
+| 提交 | 内容 |
+|---|---|
+| `281023b` | Linux 字段契约对齐：`battery_charging` → `charging`；新增 `power_mode` 字段（enum，public，ttl 300）；前端 `ComputerBody`/`format.ts` 增补电量、充电、网络、电源模式展示 |
+| `c43218f` | 管理台「键值」页 + `GET/PATCH/DELETE /api/v1/admin/fields`（三档隐私 public/private/**hidden 停用**、ttl、最小间隔；内置字段只能停用、自定义字段可删除）；**移除 `gpu_percent`**，seed 增加清理已删除内置字段的逻辑 |
+
+**本地同步**（映射到本地布局）：`core/` 无变化（仍 0.1.2）；`backend/`、`frontend/`、`docs/` 直接镜像；
+`linux/` → `clients/linux`；`config/`、`demo/`、`agent.md`、`UI.md`、`ACCEPTANCE-stage3.md`、忽略文件同步；
+`README.md` 换成仓库版并附「本地工作目录说明」；`PROGRESS.md` 保留本文件 W10 段（远端版本没有它）。
+
+**发现并修复 1 处不兼容**（交子智能体 `sync-adapter`）：
+
+- `backend/app/api/routes_admin.py::delete_field` 用 `session.execute(delete(...)).rowcount`，
+  运行时是 `CursorResult`，但 `Session.execute` 签名是 `Result` → **mypy strict 报错**。
+  修法：显式 `cast("CursorResult[Any]", ...)`（已 import `CursorResult`），行为不变，
+  仍返回本次 DELETE 的命中行数。
+
+**文档补齐**：`docs/09` v0.5（gpu 行改为「服务端已移除」，说明 `UNSUPPORTED_MODULES`）、
+`docs/06` 示例注释与变更记录、`UI.md`（管理台 4 个 tab、`FieldsView` 作为新增面板模板、`.adm-table`）。
+
+**实库验证**（起真实服务端后检查 `data/presence.db`）：`gpu_percent` 的定义与取值**已自动清理**，
+`power_mode` 已种入，字段数 19；`GET /api/v1/admin/fields` 正常返回。
+
+**回归**：backend **167 passed**（mypy 零错误、ruff 全绿）· frontend **58 passed**（tsc 通过、双入口构建成功）·
+core **82 passed** · windows **65 passed** · linux **156 用例**（Windows 上 2 条 `0600` 断言不适用）。
+
+**待推**：适配结果已在工作副本 `presence-push` 暂存（4 个文件：`routes_admin.py`、`docs/06`、`docs/09`、`UI.md`），
+未推送，等所有者确认后 `git push`。
+
+---
+
 ### N2 · Linux 客户端 `clients/linux/` —— ⏸ 暂缓（D-L1）
 
 - 已完成 30 个文件、**49 passed / ruff 全绿**，详见 `presence/clients/linux/HANDOFF.md` 与 `docs/10` 顶部状态头。

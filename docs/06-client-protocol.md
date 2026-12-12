@@ -145,7 +145,7 @@ modules:
   cpu: true
   memory: true
   disk: false
-  gpu: false            # 阶段 3 未实现采集器，开启也不上报
+  gpu: false            # 保留项：服务端已移除该字段、客户端无采集器，开启也不上报
   foreground: true
   screen_lock: true
   network: true
@@ -207,4 +207,5 @@ Token 不写入配置文件，而是放在系统凭据存储（Windows：Credent
 | 日期 | 说明 |
 |---|---|
 | 2026-12-11 | §4 前台标题从「丢弃」改为「默认不读 + 清洗后可选上报」（show_window_title，默认 false） |
+| 2026-12-12 | 服务端移除 `gpu_percent` 字段（`backend/app/db/seed.py` 不再内置，启动时清理已删除的内置字段）；客户端 `modules.gpu` 改为保留项（无采集器，开启不上报）。§9 示例注释同步。 |
 

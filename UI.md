@@ -30,7 +30,7 @@
 | 框架 | Preact 10 + `preact/hooks` | 体积小（共享 chunk 约 14 kB），心智与 React 一致 |
 | 语言 | TypeScript（`strict`） | 类型即契约，改接口时 `tsc` 会报错 |
 | 样式 | 手写 CSS + CSS 变量 | 无 Tailwind/无 CSS-in-JS，改样式不需要理解任何构建魔法 |
-| 路由 | 无（`useState` 切 tab） | 只有 1–3 个视图，引入 router 是负担 |
+| 路由 | 无（`useState` 切 tab） | 只有 1–4 个视图，引入 router 是负担 |
 | 状态 | 组件内 `useState` + 显式 `reload()` | 没有全局 store，数据流一眼看得完 |
 | 请求 | 原生 `fetch` 封装 | 见 `api/client.ts`（公开页）与 `src/admin/api.ts`（管理台） |
 | 图标 | emoji / 纯文本 | 不引图标库 |
@@ -62,12 +62,13 @@ frontend/
 │   │   └── global.css         # 公开页布局与组件样式
 │   └── admin/                 # ★ 管理台，完全独立
 │       ├── main.tsx           # 挂载 + 引入 tokens.css 与 admin.css
-│       ├── App.tsx            # 登录门禁 + 顶部 tab（总览/设备/设置）
+│       ├── App.tsx            # 登录门禁 + 顶部 tab（总览/设备/键值/设置）
 │       ├── api.ts             # 管理接口客户端 + 全部类型（唯一改 URL 的地方）
 │       ├── session.ts         # Token 存 sessionStorage（关标签即失效）
 │       ├── views/
 │       │   ├── Dashboard.tsx  # 状态总览、隐私模式、一键停止、手动状态
 │       │   ├── Devices.tsx    # 设备增改、公开/启用、排序、Token 签发与撤销
+│       │   ├── FieldsView.tsx # 键值管理（字段可接收性、三档隐私、ttl、最小间隔）
 │       │   └── SettingsView.tsx # 资料 / 主题 / 公开开关 / 键盘 / 阈值（只读）
 │       └── styles/admin.css   # 管理台专用样式（只 import tokens）
 └── tests/                     # vitest：公开页 44 例（含组件与请求层）
@@ -127,10 +128,20 @@ frontend/
 
 1. `src/admin/api.ts`：在 `AdminApi` 接口 + `createApi()` 里加方法（**只有这里拼 URL**）；
 2. 新建 `src/admin/views/Xxx.tsx`：`props = { api, onChanged }`，内部自己 `reload()`；
-3. `src/admin/App.tsx`：在 `TABS` 里加一项，并在底部渲染分支里挂上。
+   最简参照是 `src/admin/views/FieldsView.tsx`（键值管理）：一个表格 + 行内的 `patch`/`delete`，
+   没有本地缓存也没有全局 store，照抄结构即可；
+3. `src/admin/App.tsx`：在 `TABS` 里加一项（当前 4 项：**总览 / 设备 / 键值 / 设置**），
+   并在底部渲染分支里挂上。
+
+`FieldsView.tsx` 管的是「服务端到底能接收哪些字段」，可直接当模板：
+
+- 列全部字段的**可接收性**：`public`（公开页可见）/ `private`（只存储）/ `hidden`（停用，上报被拒收、历史值保留）；
+- 每行可改新鲜度 `ttl_seconds` 与采样**最小间隔** `min_interval_seconds`；
+- **内置字段只能停用**（`builtin=true`，显示 `.adm-tag` 而不是删除按钮），**自定义字段可删除**
+  （同时清掉它已上报的取值，`removed_values` 会回显条数）。
 
 样式用 `admin.css` 里已有的 `.adm-card / .adm-row / .adm-input / .adm-btn / .adm-hint`，
-一般不需要写新 CSS。
+表格用 `.adm-table`，一般不需要写新 CSS。
 
 ### 5.5 改文案（不碰代码）
 

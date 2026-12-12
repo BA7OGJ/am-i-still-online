@@ -14,7 +14,7 @@
 | `cpu_percent` | `psutil.cpu_percent(interval=None)` | 构造时预热；采样窗口由 `collect_interval_seconds` 决定 |
 | `memory_percent` / `memory_used_mb` | `psutil.virtual_memory()` | 私有字段 |
 | `disk_percent` | `psutil.disk_usage(system_drive)` | ✅ 已实现；可选，默认关闭 |
-| `gpu_percent` | 可选：`nvidia-smi`（若存在）；否则 unavailable | ⏸ 尚未实现；待 W1 决策，不上传该字段 |
+| `gpu_percent` | —（客户端无采集器） | ❌ 服务端已于 2026-12-12 移除该字段：`backend/app/db/seed.py` 不再内置，且启动时会清理已删除的内置字段；客户端也从未实现采集器（`runtime.py` 把 `gpu` 列入 `UNSUPPORTED_MODULES`），因此该模块**保留但启用不会上报** |
 | `uptime_seconds` | `GetTickCount64()` via ctypes | 私有字段 |
 | `foreground` | `GetForegroundWindow` → `GetWindowThreadProcessId` → 进程名 | 见第 3 节 |
 | `screen_locked` | 见第 4 节 | |
@@ -127,3 +127,4 @@ clients/windows/
 | v0.2 | 2026-12-11 | 按当前 Windows 客户端代码同步采集项、锁屏轮询语义、键盘接收端启停条件、目录结构与验收状态；明确 GPU、安装器与实机验收尚未完成。 |
 | v0.3 | 2026-12-11 | `network_type` 补全第四值 `unknown`；§9 目录补 `launcher.py`（打包预留入口）。实测基线：pytest **61 passed**、ruff 全绿；同轮修掉 `init --help` 因 help 串裸 `%APPDATA%` 触发的 argparse 崩溃。 |
 | v0.4 | 2026-12-11 | §3 补窗口标题分支：`show_window_title: true` 时才调 `GetWindowTextW`，经 `sanitize_window_title` 清洗后作为 `foreground.title` 上报；标题关键词仅在本机纠偏分类 |
+| v0.5 | 2026-12-12 | §2 `gpu_percent` 行改为「服务端已于 2026-12-12 移除该字段」：`backend/app/db/seed.py` 不再内置，启动时会清理已删除的内置字段；客户端无采集器，`modules.gpu` 为保留项，启用也不上报。 |
