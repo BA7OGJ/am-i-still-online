@@ -1,0 +1,47 @@
+# Presence Linux 客户端示例配置（docs/10 §6）
+# 复制到 ~/.config/presence/config.yaml 后按需修改；权限建议 0600。
+#
+# 隐私红线：**本文件不允许出现 Token 明文**。
+# Token 只存系统凭据库（Secret Service）或 ~/.config/presence/token（0600），
+# 写进 YAML 会被 core 的 ClientConfig 直接拒绝（ConfigError）。
+
+server:
+  # 服务端 API 根地址（必须 http(s)；非本机地址必须 https）
+  base_url: https://example.com/api/v1
+  # 设备 ID：由 `presence-client init --admin-token ...` 自动注册获得
+  device_id: dev_example
+  verify_tls: true
+  timeout_seconds: 8
+  # Token 不写在这里；如需指定凭据文件路径可设置 token_file（仅路径，不含 Token）
+  # token_file: ~/.config/presence/token
+
+heartbeat_seconds: 30
+collect_interval_seconds: 15
+log_level: info
+
+# 采集开关（范围收缩后只留四项状态）。
+# 其余键（cpu/memory/disk/gpu/foreground/screen_lock/network/last_input）
+# 由 core 保留以兼容 Windows 客户端，Linux 端没有对应采集器，开了也不会有字段。
+modules:
+  uptime: true        # uptime_seconds   ← /proc/uptime
+  battery: true       # battery_percent / battery_charging ← /sys/class/power_supply
+  mode: true          # power_mode       ← powerprofilesctl（回退 platform_profile）
+  online: true        # online           ← /sys/class/net（是否有非回环网卡 up）
+  cpu: false
+  memory: false
+  disk: false
+  gpu: false
+  foreground: false
+  screen_lock: false
+  network: false
+  last_input: false
+  keyboard: false
+
+queue:
+  path: ~/.local/state/presence/queue.db
+  max_items: 2880
+  max_backfill: 200
+
+# 键盘聚合计数接入（外部软件推送，默认关闭）
+keyboard:
+  enabled: false

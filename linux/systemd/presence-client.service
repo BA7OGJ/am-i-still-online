@@ -1,0 +1,24 @@
+# Presence 客户端 systemd user 单元（docs/10 §5）
+# 安装位置：~/.config/systemd/user/presence-client.service
+#
+# 范围收缩后客户端只采 uptime / battery / power mode / online，
+# 不需要 X11、不需要会话 DBus，因此挂到 default.target 即可（登录即启动）。
+# 挂起/关机信号来自系统总线上的 logind，用户单元同样能订阅。
+
+[Unit]
+Description=Presence client (uptime / battery / power mode / online)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/presence-client run
+Restart=on-failure
+RestartSec=10
+# systemd stop 默认发的就是 SIGTERM：客户端收到后先 flush 队列，再入队 offline 事件。
+KillSignal=SIGTERM
+TimeoutStopSec=20
+# 可选的本地环境覆盖文件（不存在时忽略，权限建议 0600），例如 PRESENCE_HOME
+EnvironmentFile=-%h/.config/presence/env
+
+[Install]
+WantedBy=default.target

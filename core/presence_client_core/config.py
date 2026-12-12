@@ -1,0 +1,290 @@
+"""客户端配置：加载 YAML、严格校验、展开环境变量。
+
+安全约束：
+- **Token 不写在配置文件里**（只允许 `token_file` 指向凭据文件/系统凭据库）。
+- 未知配置键直接报错，避免拼错后静默失效。
+- 应用映射里的 display 名字会被清洗，拒绝路径/URL 字符。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+CATEGORIES: tuple[str, ...] = ("work", "chat", "entertainment", "browse", "other")
+MODULE_KEYS: tuple[str, ...] = (
+    "cpu",
+    "memory",
+    "disk",
+    "gpu",
+    "foreground",
+    "screen_lock",
+    "network",
+    "last_input",
+    "uptime",
+    "keyboard",
+    # Linux 精简客户端新增（docs/10 范围收缩：只留 uptime / battery / mode / online）。
+    "battery",
+    "mode",
+    "online",
+)
+LOG_LEVELS = ("debug", "info", "warning", "warn", "error")
+MAX_DISPLAY_NAME = 40
+FORBIDDEN_DISPLAY_CHARS = frozenset('\\/:*?"<>|')
+
+_TOP_LEVEL_KEYS = {
+    "server",
+    "heartbeat_seconds",
+    "collect_interval_seconds",
+    "log_level",
+    "modules",
+    "queue",
+    "app_map",
+    "hidden_apps",
+    "default_category",
+    "show_unmapped_name",
+    "keyboard",
+}
+_SERVER_KEYS = {"base_url", "device_id", "token_file", "verify_tls", "timeout_seconds"}
+_QUEUE_KEYS = {"path", "max_items", "max_backfill"}
+_KEYBOARD_KEYS = {
+    "enabled",
+    "listen_host",
+    "listen_port",
+    "local_key",
+    "window_seconds",
+    "max_per_second",
+    "max_age_seconds",
+}
+
+
+class ConfigError(ValueError):
+    """配置非法。"""
+
+
+def _expand(path: str) -> str:
+    return os.path.expanduser(os.path.expandvars(path))
+
+
+def _require_mapping(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ConfigError(f"{label} 必须是映射")
+    return value
+
+
+def _check_unknown(raw: dict[str, Any], allowed: set[str], label: str) -> None:
+    unknown = set(raw) - allowed
+    if unknown:
+        raise ConfigError(f"{label} 含未知配置项：{sorted(unknown)}")
+
+
+def _non_empty_str(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"{label} 必须是非空字符串")
+    return value.strip()
+
+
+def _positive_int(value: Any, label: str, *, maximum: int = 86_400) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ConfigError(f"{label} 必须是正整数")
+    if value > maximum:
+        raise ConfigError(f"{label} 过大")
+    return value
+
+
+def _bool(value: Any, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise ConfigError(f"{label} 必须是布尔值")
+    return value
+
+
+def sanitize_display_name(value: str) -> str | None:
+    """清洗应用展示名：去控制字符、截断，命中路径/URL 字符则丢弃。"""
+    cleaned = "".join(ch for ch in value if ord(ch) >= 32).strip()
+    if not cleaned or len(cleaned) > MAX_DISPLAY_NAME:
+        return None
+    if any(ch in FORBIDDEN_DISPLAY_CHARS for ch in cleaned):
+        return None
+    return cleaned
+
+
+@dataclass(frozen=True, slots=True)
+class ServerConfig:
+    base_url: str
+    device_id: str
+    verify_tls: bool = True
+    timeout_seconds: float = 8.0
+    token_file: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class QueueConfig:
+    path: str
+    max_items: int = 2880
+    max_backfill: int = 200
+
+
+@dataclass(frozen=True, slots=True)
+class KeyboardConfig:
+    enabled: bool = False
+    listen_host: str = "127.0.0.1"
+    listen_port: int = 17891
+    local_key: str | None = None
+    window_seconds: int = 900
+    max_per_second: int = 5
+    max_age_seconds: int = 120
+
+
+@dataclass(frozen=True, slots=True)
+class AppMapEntry:
+    display: str
+    category: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClientConfig:
+    server: ServerConfig
+    heartbeat_seconds: int = 30
+    collect_interval_seconds: int = 15
+    log_level: str = "info"
+    modules: dict[str, bool] = field(default_factory=dict)
+    queue: QueueConfig = field(default_factory=lambda: QueueConfig(path="presence_queue.db"))
+    app_map: dict[str, AppMapEntry] = field(default_factory=dict)
+    hidden_apps: frozenset[str] = field(default_factory=frozenset)
+    default_category: str = "other"
+    show_unmapped_name: bool = False
+    keyboard: KeyboardConfig = field(default_factory=KeyboardConfig)
+
+    @classmethod
+    def from_mapping(cls, raw: Any) -> ClientConfig:
+        root = _require_mapping(raw, "配置")
+        _check_unknown(root, _TOP_LEVEL_KEYS, "配置")
+
+        server_raw = _require_mapping(root.get("server"), "server")
+        _check_unknown(server_raw, _SERVER_KEYS, "server")
+        base_url = _non_empty_str(server_raw.get("base_url"), "server.base_url")
+        if not re.match(r"^https?://[^\s]+$", base_url):
+            raise ConfigError("server.base_url 必须是 http(s) URL")
+        if base_url.startswith("http://") and not re.match(
+            r"^http://(127\.0\.0\.1|localhost)(:\d+)?", base_url
+        ):
+            raise ConfigError("非本机服务必须使用 https")
+
+        device_id = _non_empty_str(server_raw.get("device_id"), "server.device_id")
+        if not re.match(r"^[A-Za-z0-9_-]{1,40}$", device_id):
+            raise ConfigError("server.device_id 含非法字符")
+
+        token_file_raw = server_raw.get("token_file")
+        token_file = _expand(token_file_raw) if isinstance(token_file_raw, str) else None
+
+        server = ServerConfig(
+            base_url=base_url.rstrip("/"),
+            device_id=device_id,
+            verify_tls=_bool(server_raw.get("verify_tls", True), "server.verify_tls"),
+            timeout_seconds=float(server_raw.get("timeout_seconds", 8.0)),
+            token_file=token_file,
+        )
+
+        modules_raw = _require_mapping(root.get("modules", {}), "modules")
+        _check_unknown(modules_raw, set(MODULE_KEYS), "modules")
+        modules: dict[str, bool] = dict.fromkeys(MODULE_KEYS, False)
+        for key, value in modules_raw.items():
+            modules[str(key)] = _bool(value, f"modules.{key}")
+
+        queue_raw = _require_mapping(root.get("queue"), "queue")
+        _check_unknown(queue_raw, _QUEUE_KEYS, "queue")
+        queue = QueueConfig(
+            path=_expand(_non_empty_str(queue_raw.get("path"), "queue.path")),
+            max_items=_positive_int(
+                queue_raw.get("max_items", 2880), "queue.max_items", maximum=100_000
+            ),
+            max_backfill=_positive_int(
+                queue_raw.get("max_backfill", 200), "queue.max_backfill", maximum=10_000
+            ),
+        )
+
+        keyboard_raw = _require_mapping(root.get("keyboard", {}), "keyboard")
+        _check_unknown(keyboard_raw, _KEYBOARD_KEYS, "keyboard")
+        listen_host = keyboard_raw.get("listen_host", "127.0.0.1")
+        if listen_host != "127.0.0.1":
+            raise ConfigError("keyboard.listen_host 只允许 127.0.0.1")
+        keyboard = KeyboardConfig(
+            enabled=_bool(keyboard_raw.get("enabled", False), "keyboard.enabled"),
+            listen_host="127.0.0.1",
+            listen_port=_positive_int(
+                keyboard_raw.get("listen_port", 17891), "keyboard.listen_port", maximum=65535
+            ),
+            local_key=keyboard_raw.get("local_key")
+            if isinstance(keyboard_raw.get("local_key"), str)
+            else None,
+            window_seconds=_positive_int(
+                keyboard_raw.get("window_seconds", 900), "keyboard.window_seconds", maximum=3600
+            ),
+            max_per_second=_positive_int(
+                keyboard_raw.get("max_per_second", 5), "keyboard.max_per_second", maximum=100
+            ),
+            max_age_seconds=_positive_int(
+                keyboard_raw.get("max_age_seconds", 120), "keyboard.max_age_seconds", maximum=3600
+            ),
+        )
+
+        app_map_raw = _require_mapping(root.get("app_map", {}), "app_map")
+        app_map: dict[str, AppMapEntry] = {}
+        for process, entry_raw in app_map_raw.items():
+            entry = _require_mapping(entry_raw, f"app_map.{process}")
+            _check_unknown(entry, {"display", "category"}, f"app_map.{process}")
+            display = _non_empty_str(entry.get("display"), f"app_map.{process}.display")
+            cleaned = sanitize_display_name(display)
+            if cleaned is None:
+                raise ConfigError(f"app_map.{process}.display 含路径/URL 字符或过长")
+            category = _non_empty_str(entry.get("category"), f"app_map.{process}.category")
+            if category not in CATEGORIES:
+                raise ConfigError(f"app_map.{process}.category 非法")
+            app_map[str(process)] = AppMapEntry(display=cleaned, category=category)
+
+        hidden_raw = root.get("hidden_apps", [])
+        if not isinstance(hidden_raw, list) or not all(isinstance(x, str) for x in hidden_raw):
+            raise ConfigError("hidden_apps 必须是字符串数组")
+
+        default_category = _non_empty_str(root.get("default_category", "other"), "default_category")
+        if default_category not in CATEGORIES:
+            raise ConfigError("default_category 非法")
+
+        log_level = str(root.get("log_level", "info")).lower()
+        if log_level not in LOG_LEVELS:
+            raise ConfigError("log_level 非法")
+
+        return cls(
+            server=server,
+            heartbeat_seconds=_positive_int(
+                root.get("heartbeat_seconds", 30), "heartbeat_seconds", maximum=3600
+            ),
+            collect_interval_seconds=_positive_int(
+                root.get("collect_interval_seconds", 15), "collect_interval_seconds", maximum=3600
+            ),
+            log_level=log_level,
+            modules=modules,
+            queue=queue,
+            app_map=app_map,
+            hidden_apps=frozenset(str(item).lower() for item in hidden_raw),
+            default_category=default_category,
+            show_unmapped_name=_bool(
+                root.get("show_unmapped_name", False), "show_unmapped_name"
+            ),
+            keyboard=keyboard,
+        )
+
+    @classmethod
+    def load(cls, path: str | Path) -> ClientConfig:
+        config_path = Path(_expand(str(path)))
+        with config_path.open("r", encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle)
+        return cls.from_mapping(raw)
+
+    def enabled_modules(self) -> list[str]:
+        return [key for key, enabled in self.modules.items() if enabled]

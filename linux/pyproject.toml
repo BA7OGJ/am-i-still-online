@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "presence-client-linux"
+version = "0.1.0"
+description = "Presence Linux 客户端：uptime / battery / power mode / online 采集与上报"
+requires-python = ">=3.11"
+dependencies = [
+  "PyYAML==6.0.4",
+]
+
+[project.optional-dependencies]
+# 实机上 `pip install -e "linux[dev]"` 即可同时拿到 pytest 与 ruff，无需再单独装。
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[project.scripts]
+presence-client = "presence_linux.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["presence_linux*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+# core 未安装进 venv，直接把源码目录放进 sys.path；"." 让 presence_linux 可导入。
+pythonpath = [".", "../core"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "C4", "SIM"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"] # 测试里的假 Token 字面量
+"presence_linux/collectors/power_mode.py" = ["S603", "S607"] # powerprofilesctl 子进程
+"presence_linux/signals.py" = ["S603", "S607"] # gdbus monitor 子进程
