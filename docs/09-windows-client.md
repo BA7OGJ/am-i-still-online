@@ -119,7 +119,8 @@ clients/windows/
 │   │                keyboard ← KeyStats 累计计数 + 平均敲击速度（每分钟结算）, guard)
 │   ├── runtime.py / cli.py
 │   ├── keyboard_settings.py  # 键盘配置的纯逻辑（读写/校验，无 tkinter）
-│   ├── gui.py                # 键盘接入配置窗口（tkinter；导入时不建窗）
+│   ├── client_settings.py    # 服务器地址/设备 ID/Token/连通性探测（纯逻辑，无 tkinter）
+│   ├── gui.py                # 客户端配置窗口（tkinter；导入时不建窗）
 │   ├── credentials.py / tray.py / autostart.py
 ├── launcher.py            # PyInstaller 预留入口（本轮未打包；源码入口是包内相对导入，不能直接当脚本）
 ├── tests/ (conftest.py + collectors/config/credentials/runtime_cli/foreground_privacy
@@ -160,3 +161,11 @@ clients/windows/
 | v0.7 | 2026-12-12 | §2/§5 增补平均敲击速度：新增采集器 `keyboard_avg_kpm`（`interval_seconds=60`），
 由 core 的 `MinuteAverage` 每满 `keyboard.sample_seconds`（默认 60）结算一次；说明该配置键**目前只能手改 YAML**，
 `config-gui` 仍未暴露（Python 3.12 无 tkinter 时 GUI 本就不可用）。 |
+
+| v0.8 | 2026-12-12 | `config-gui` 从「只管键盘」扩成**客户端配置窗口**：
+① 服务器地址 + 设备 ID；② Token 输入（只写系统凭据库，支持查看/移除）；
+③ 打开窗口即自动探测连接状态（无鉴权 `/healthz` + 带 Token 的 `server-time`，
+失败按 401/404/429 给出中文原因）；④ 补上「平均速度采样周期（30–600）」。
+逻辑抽到 `client_settings.py`（不依赖 tkinter，可单测），`gui.py` 只负责画窗户。
+**踩坑记录**：单元测试曾把假 Token 写进本机真实凭据库，覆盖了正在用的设备 Token；
+现在测试统一注入假凭据库（`monkeypatch`），并在用例注释里写明原因。 |

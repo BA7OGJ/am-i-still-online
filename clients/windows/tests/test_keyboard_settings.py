@@ -199,11 +199,14 @@ def test_save_returns_changed_keys(tmp_path: Path) -> None:
     draft.source = "keystats"
     draft.source_path = r"D:\Keys\daily.json"
     changes = save_draft(path, draft)
-    assert changes == ["keyboard.source", "keyboard.source_path"]
+    # 老配置里没有 sample_seconds，第一次保存会把它补齐（新增键必须落盘）。
+    assert changes == ["keyboard.source", "keyboard.source_path", "keyboard.sample_seconds"]
 
 
 def test_save_without_changes_returns_empty_list(tmp_path: Path) -> None:
     path = _write(tmp_path / "config.yaml", FULL_CONFIG)
+    # 先落一次盘把新增的 sample_seconds 补上，之后重复保存必须是「无改动」。
+    assert save_draft(path, load_draft(path)) == ["keyboard.sample_seconds"]
     raw_before = path.read_bytes()
     changes = save_draft(path, load_draft(path))
     assert changes == []
@@ -215,7 +218,7 @@ def test_save_enabled_writes_both_switches(tmp_path: Path) -> None:
     draft = load_draft(path)
     draft.enabled = True
     changes = save_draft(path, draft)
-    assert changes == ["keyboard.enabled", "modules.keyboard"]
+    assert changes == ["keyboard.enabled", "keyboard.sample_seconds", "modules.keyboard"]
     after = _load(path)
     assert after["keyboard"]["enabled"] is True
     assert after["modules"]["keyboard"] is True
@@ -252,6 +255,7 @@ def test_save_missing_file_creates_minimal_structure(tmp_path: Path) -> None:
         "keyboard.source_path",
         "keyboard.active_threshold_per_minute",
         "keyboard.active_window_seconds",
+        "keyboard.sample_seconds",
         "modules.keyboard",
     }
     after = _load(path)

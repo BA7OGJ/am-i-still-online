@@ -424,6 +424,56 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W18 · Windows 客户端配置 GUI 扩展（服务器 / Token / 连接状态）—— ✅ 完成（2026-12-12）
+
+所有者要求把 Token 输入、与服务器的通信状态、IP（服务器地址）配置都集成进 GUI。
+原先 `config-gui` **只**管键盘接入，Token 只能靠 `init` 命令行、服务器地址只能手改 YAML。
+
+**窗口结构（`presence · 客户端配置`，621×635）**
+
+| 区块 | 内容 |
+|---|---|
+| 服务器与设备 | `base_url`（默认 `http://127.0.0.1:8000/api/v1`）、设备 ID、**Token 输入**（`show="*"` + 显示开关） |
+| 凭据 | 「已保存 Token（长度 N，存于系统凭据库）」/「未保存」/「读取失败」+ 「查凭据」「移除」 |
+| 连接状态 | 「测试连接」按钮 + 一行结果；**打开窗口自动探测一次**，后台线程执行不卡界面 |
+| 键盘接入 | 原有 5 项 + **平均速度采样周期（30–600）** |
+
+**实现要点**
+
+- 新增 `presence_win/client_settings.py`（不导入 tkinter，纯逻辑可单测）：
+  `load_client_draft` / `validate_client_draft` / `save_client_draft` / `stored_token_state` /
+  `forget_token` / `check_connection`；
+- **Token 永不写 YAML**：只进系统凭据库（`credentials.save_token`），保存后输入框清空、回到掩码；
+- 连接探测是**真的发请求**：先 `GET /healthz`（探活 + 取版本），再带
+  `Authorization`/`X-Timestamp`/`X-Nonce` 打只读的 `GET /devices/{id}/server-time`（验 Token）；
+  失败按 401 / 403 / 404 / 409 / 429 / 5xx 给中文原因，另报本机时间偏差（≥3s 提示校准）；
+- 界面只显示 Token **长度**，从不回显原文；
+- `check_connection` 支持注入 `http_get`，测试不联网。
+
+**真实端到端验证（不是 mock）**
+
+拿本机演示实例跑通：`ok=True | 已连接 · v0.2.0 · 鉴权通过 · 30 ms`。
+过程中发现并修掉一个**我自己造的坑**：
+
+> 新写的单测用 `save_client_draft(token=...)` 落盘，结果把假 Token 写进了**本机真实凭据库**，
+> 覆盖了正在使用的设备 Token（`stored_token_state` 读到的是 `pst_b…`，与库里 `pst_EsmH…` 哈希不符）。
+> 现在所有测试都用 `monkeypatch` 注入假凭据库，并在用例注释里写明原因；
+> 演示设备的 Token 已通过 `POST /admin/devices/{id}/tokens` 重新签发并写回凭据库。
+
+**回归**
+
+```
+clients/windows  119 → 151 passed（+32：client_settings 32 例）+ ruff 全绿
+backend 219 / core 150 / frontend 182 / tsc 通过    （未受本轮影响）
+clients/linux    184 passed, 2 failed（Windows 文件权限语义，既有问题）
+```
+
+**未做**
+
+- 托盘图标仍是坏的（`ChangeWindowMessageFilterEx` 在受限会话下 `WinError 5`），GUI 已能替代大部分用途；
+- GUI 里没有「重新注册设备」入口（设备由管理台创建，符合当前权限模型）。
+
+---
 ### W17 · 全量回归 + 端到端冒烟 —— ✅ 完成（2026-12-12）
 
 所有者要求「跑一遍能跑的，冒烟测试一下先」。这轮不改业务代码，只补任务入口与回归证据。

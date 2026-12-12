@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from presence_client_core.keyboard_counter import (
+    DEFAULT_SAMPLE_SECONDS,
+    MAX_SAMPLE_SECONDS,
+    MIN_SAMPLE_SECONDS,
+)
 
 # 数据来源：http = 旧的本地回环 HTTP 接收端；keystats = 只读 KeyStats 数据文件。
 SOURCE_LABELS: dict[str, str] = {
@@ -35,6 +40,8 @@ MAX_WINDOW_SECONDS = 3600
 
 # 系统凭据库里的 Token 前缀；它出现在路径里说明用户误把 Token 粘进了配置。
 CREDENTIAL_PREFIX = "pst_"
+
+# 「平均敲击速度」采样周期的合法范围与默认值，唯一真源在 core 的 keyboard_counter。
 
 _MISSING = object()
 
@@ -57,6 +64,7 @@ class KeyboardSettingsDraft:
     source_path: str = field(default_factory=default_source_path)
     active_threshold_per_minute: int = DEFAULT_THRESHOLD_PER_MINUTE
     active_window_seconds: int = DEFAULT_WINDOW_SECONDS
+    sample_seconds: int = DEFAULT_SAMPLE_SECONDS
 
 
 # ------------------------------------------------------------------ 读取
@@ -116,6 +124,12 @@ def load_draft(config_path: str | Path) -> KeyboardSettingsDraft:
             "active_window_seconds",
             DEFAULT_WINDOW_SECONDS,
             "keyboard.active_window_seconds",
+        ),
+        sample_seconds=_read_int(
+            keyboard,
+            "sample_seconds",
+            DEFAULT_SAMPLE_SECONDS,
+            "keyboard.sample_seconds",
         ),
     )
 
@@ -184,6 +198,13 @@ def validate_draft(draft: KeyboardSettingsDraft) -> None:
         MAX_WINDOW_SECONDS,
         "秒",
     )
+    _check_int_range(
+        draft.sample_seconds,
+        "keyboard.sample_seconds",
+        MIN_SAMPLE_SECONDS,
+        MAX_SAMPLE_SECONDS,
+        "秒",
+    )
     if draft.source in KEYSTATS_SOURCES and (
         not isinstance(draft.source_path, str) or not draft.source_path.strip()
     ):
@@ -210,7 +231,7 @@ def _check_int_range(value: Any, label: str, minimum: int, maximum: int, unit: s
 def save_draft(config_path: str | Path, draft: KeyboardSettingsDraft) -> list[str]:
     """校验并原子保存草稿，返回被改动的点分键名列表（无改动返回空列表）。
 
-    只写 keyboard 段的四个来源/阈值键、keyboard.enabled 与 modules.keyboard；
+    只写 keyboard 段的来源/阈值/采样键、keyboard.enabled 与 modules.keyboard；
     其余键（含 server、token_file 等）原样保留，绝不写入任何 Token。
     **注意**：写入是「重新序列化整份 YAML」，因此只有文件开头的注释块会被保留
     （那里通常写着「Token 不进本文件」这类安全提醒），段内注释不会保留。
@@ -237,6 +258,13 @@ def save_draft(config_path: str | Path, draft: KeyboardSettingsDraft) -> list[st
         "active_window_seconds",
         draft.active_window_seconds,
         "keyboard.active_window_seconds",
+        changes,
+    )
+    _assign(
+        keyboard,
+        "sample_seconds",
+        draft.sample_seconds,
+        "keyboard.sample_seconds",
         changes,
     )
     _assign(modules, "keyboard", draft.enabled, "modules.keyboard", changes)
