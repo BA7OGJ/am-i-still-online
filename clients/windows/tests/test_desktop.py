@@ -234,3 +234,36 @@ def test_child_env_includes_package_root() -> None:
     env = desktop.child_env()
     parts = env["PYTHONPATH"].split(__import__("os").pathsep)
     assert any(p.endswith("windows") for p in parts)
+
+
+# ------------------------------------------------------------------ 子进程日志
+
+
+def test_child_log_handles_write_to_config_dir(monkeypatch, tmp_path) -> None:
+    """受限环境里 APPDATA 不可写时，日志要落在配置文件旁边而不是被丢掉。"""
+    # 用一个「文件」当 APPDATA，mkdir 必然失败（这才是不可写的真实形态）
+    blocker = tmp_path / "blocked"
+    blocker.write_text("not a directory", encoding="utf-8")
+    monkeypatch.setenv("APPDATA", str(blocker))
+    monkeypatch.setenv("LOCALAPPDATA", str(blocker))
+    config = tmp_path / "cfg" / "config.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text("server: {}\n", encoding="utf-8")
+    handles = desktop._child_log_handles(config, "client.log")
+    stream = handles["stdout"]
+    assert stream is not subprocess.DEVNULL
+    stream.write("hello\n")
+    stream.close()
+    assert "hello" in (config.parent / "client.log").read_text(encoding="utf-8")
+    assert handles["stderr"] == subprocess.STDOUT
+
+
+def test_child_log_handles_truncate_when_too_large(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    log = tmp_path / "presence" / "client.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("x" * (3 * 1024 * 1024), encoding="utf-8")
+    handles = desktop._child_log_handles(None, "client.log")
+    handles["stdout"].close()
+    assert log.stat().st_size == 0  # 超限后截断重开

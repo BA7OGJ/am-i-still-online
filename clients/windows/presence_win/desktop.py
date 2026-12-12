@@ -112,6 +112,40 @@ def tray_script_path(config_path: str | Path | None = None) -> Path:
     return chosen / "tray.ps1"
 
 
+def _log_dir(config_path: str | Path | None = None) -> Path | None:
+    """子进程日志目录：优先 ``%APPDATA%\\presence``，回退配置文件目录。
+
+    后台进程如果把 stdout/stderr 丢给 DEVNULL，出问题时**完全没法排查**
+    （本机就踩过：客户端启动时后端刚好挂了，队列涨到 138 条却看不到任何日志）。
+    """
+    candidates: list[Path] = []
+    for env_name in ("APPDATA", "LOCALAPPDATA"):
+        base = os.environ.get(env_name)
+        if base:
+            candidates.append(Path(base) / "presence")
+    if config_path is not None:
+        candidates.append(Path(config_path).resolve().parent)
+    return _writable_dir(candidates)
+
+
+def _child_log_handles(config_path: str | Path | None, name: str) -> dict[str, Any]:
+    """为子进程准备 ``(stdout, stderr)`` 日志句柄；拿不到目录时退回 DEVNULL。
+
+    超过 2 MB 就截断重开，避免后台日志无限增长。
+    """
+    directory = _log_dir(config_path)
+    if directory is None:
+        return {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    path = directory / name
+    try:
+        if path.exists() and path.stat().st_size > 2 * 1024 * 1024:
+            path.unlink()
+        handle = path.open("a", encoding="utf-8")
+    except OSError:
+        return {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    return {"stdout": handle, "stderr": subprocess.STDOUT}
+
+
 def _ps_quote(text: str) -> str:
     """PowerShell 单引号字符串转义（'' 表示一个 '）。"""
     return "'" + str(text).replace("'", "''") + "'"
@@ -294,9 +328,8 @@ def spawn_config_gui(config_path: str | Path, *, popen: Popen = subprocess.Popen
             env=child_env(),
             creationflags=CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
             close_fds=True,
+            **_child_log_handles(config_path, "gui.log"),
         )
         return True
     except OSError:
@@ -319,9 +352,8 @@ def spawn_client(config_path: str | Path, *, popen: Popen = subprocess.Popen) ->
             env=child_env(),
             creationflags=CREATE_NO_WINDOW,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
             close_fds=True,
+            **_child_log_handles(config_path, "client.log"),
         )
         return True
     except OSError:
