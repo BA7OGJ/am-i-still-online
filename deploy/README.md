@@ -97,6 +97,17 @@ df -h /opt && free -m
 
 ## 7. 上线步骤
 
+> **服务器访问 GitHub / Docker Hub / PyPI 不顺畅时**（国内常见）：
+> 不必在服务器上 `git clone`。在开发机执行 `python scripts/make_deploy_bundle.py`（或手工打包）
+> 生成 `presence-deploy-<commit>.tar.gz`（含源码、Dockerfile、站点配置、**已构建好的前端 dist**），
+> `scp` 到服务器解包即可；服务器只需要能拉到一个 Python 基础镜像。
+> 基础镜像与 PyPI 都慢时，在 `.env` 里换源，不用改 Dockerfile：
+>
+> ```ini
+> PYTHON_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/python:3.12-slim
+> PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+> ```
+
 ```bash
 # 1) 代码（仓库里已有 compose 与 Dockerfile）
 sudo mkdir -p /opt/presence && cd /opt/presence

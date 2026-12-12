@@ -21,6 +21,12 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        # 服务器网络情况不同：都在 .env 里改，不用动 Dockerfile。
+        # 例：PYTHON_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/python:3.12-slim
+        #     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     image: presence-api:0.1.0
     container_name: presence-api
     restart: unless-stopped
