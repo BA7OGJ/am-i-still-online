@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -341,3 +342,167 @@ def test_whoami_device_classification(client: TestClient) -> None:
         headers={"User-Agent": "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)"},
     ).json()
     assert tablet["device"]["type"] == "tablet"
+
+
+# ------------------------------------------- 在线状态文案规则（status_rules，W15）
+
+
+def _put_setting(client: TestClient, key: str, value: dict) -> object:
+    return client.put(
+        f"/api/v1/admin/settings/{key}", json={"value": value}, headers=ADMIN_HEADERS
+    )
+
+
+def _post_kpm(client: TestClient, device, kpm: float, seq: int) -> None:
+    response = post_fields(
+        client,
+        device,
+        {
+            "keyboard_avg_kpm": kpm,
+            "screen_locked": False,
+            "last_user_input_at": int(time.time()),
+        },
+        seq=seq,
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_status_rules_defaults_present(client: TestClient) -> None:
+    settings = client.get("/api/v1/admin/settings", headers=ADMIN_HEADERS).json()["settings"]
+    rules = settings["status_rules"]
+    assert rules["enabled"] is True
+    assert [item["text"] for item in rules["rules"]] == ["奋笔疾书", "干不动一点"]
+    assert rules["rules"][0]["field"] == "keyboard_avg_kpm"
+
+
+def test_status_rules_replace_device_label(client: TestClient, device: DeviceAuth) -> None:
+    """平均敲击速度 ≥120 显示「奋笔疾书」，<10 显示「干不动一点」，中间回退默认文案。"""
+    _post_kpm(client, device, 200.0, seq=31)
+    assert public_payload(client)["devices"][0]["state_label"] == "奋笔疾书"
+
+    _post_kpm(client, device, 3.0, seq=32)
+    assert public_payload(client)["devices"][0]["state_label"] == "干不动一点"
+
+    _post_kpm(client, device, 60.0, seq=33)
+    label = public_payload(client)["devices"][0]["state_label"]
+    assert label not in {"奋笔疾书", "干不动一点"}
+    # 只替换文案，state 仍由活动判定决定
+    assert public_payload(client)["devices"][0]["state"] == "active"
+
+
+def test_status_rules_first_match_wins(client: TestClient, device: DeviceAuth) -> None:
+    _put_setting(
+        client,
+        "status_rules",
+        {
+            "enabled": True,
+            "rules": [
+                {"field": "keyboard_avg_kpm", "op": ">=", "value": 10, "text": "甲", "tone": "ok"},
+                {"field": "keyboard_avg_kpm", "op": ">=", "value": 10, "text": "乙", "tone": "ok"},
+            ],
+        },
+    )
+    _post_kpm(client, device, 50.0, seq=34)
+    assert public_payload(client)["devices"][0]["state_label"] == "甲"
+
+
+def test_status_rules_disabled_keeps_default_label(
+    client: TestClient, device: DeviceAuth
+) -> None:
+    _put_setting(client, "status_rules", {"enabled": False, "rules": []})
+    _post_kpm(client, device, 200.0, seq=35)
+    assert public_payload(client)["devices"][0]["state_label"] == "正在使用"
+
+
+def test_status_rules_ignore_stale_field(client: TestClient, device: DeviceAuth) -> None:
+    """过期证据不能用来改文案：用一条 130 秒前的时间点上报，规则不应命中。"""
+    response = post_fields(
+        client,
+        device,
+        {"keyboard_avg_kpm": 200.0, "screen_locked": False},
+        seq=36,
+        observed_at=int(time.time()) - 130,
+    )
+    assert response.status_code == 201, response.text
+    assert public_payload(client)["devices"][0]["state_label"] != "奋笔疾书"
+
+
+def test_status_rules_can_use_private_field(client: TestClient, device: DeviceAuth) -> None:
+    """`keyboard_avg_kpm` 是 private，但规则判定用的是原始值，不受公开白名单限制。"""
+    _post_kpm(client, device, 300.0, seq=37)
+    payload = public_payload(client)
+    assert "keyboard_avg_kpm" not in payload["devices"][0]["fields"]
+    assert payload["devices"][0]["state_label"] == "奋笔疾书"
+
+
+def _rule(**overrides: object) -> dict:
+    """构造一条合法规则，便于参数化时只改一个字段。"""
+    item: dict = {
+        "field": "cpu_percent",
+        "op": ">",
+        "value": 1,
+        "text": "x",
+        "tone": "ok",
+    }
+    item.update(overrides)
+    return item
+
+
+def _rules_payload(*items: dict) -> dict:
+    return {"enabled": True, "rules": list(items)}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"enabled": "yes", "rules": []},
+        {"enabled": True, "rules": "x"},
+        _rules_payload(_rule(field="evil")),
+        _rules_payload(_rule(op="~")),
+        _rules_payload(_rule(value="1")),
+        _rules_payload(_rule(text="")),
+        _rules_payload(_rule(tone="loud")),
+        _rules_payload(_rule(evil=1)),
+        _rules_payload(_rule(text="x" * 41)),
+        {"enabled": True, "rules": [], "evil": 1},
+    ],
+)
+def test_status_rules_validation_rejects(client: TestClient, bad: dict) -> None:
+    assert _put_setting(client, "status_rules", bad).status_code == 422
+
+
+def test_status_rules_max_ten(client: TestClient) -> None:
+    rule = {"field": "cpu_percent", "op": ">", "value": 1, "text": "x", "tone": "ok"}
+    assert _put_setting(
+        client, "status_rules", {"enabled": True, "rules": [rule] * 10}
+    ).status_code == 200
+    assert _put_setting(
+        client, "status_rules", {"enabled": True, "rules": [rule] * 11}
+    ).status_code == 422
+
+
+def test_theme_mode_validation_and_public_exposure(client: TestClient) -> None:
+    assert public_payload(client)["theme"]["mode"] == "light"
+    bad = client.put(
+        "/api/v1/admin/settings/theme",
+        json={"value": {"mode": "sepia"}},
+        headers=ADMIN_HEADERS,
+    )
+    assert bad.status_code == 422
+    ok = client.put(
+        "/api/v1/admin/settings/theme",
+        json={"value": {"mode": "dark", "accent": "#7c9cff"}},
+        headers=ADMIN_HEADERS,
+    )
+    assert ok.status_code == 200
+    payload = public_payload(client)
+    assert payload["theme"]["mode"] == "dark"
+    assert payload["theme"]["accent"] == "#7c9cff"
+
+
+def test_keyboard_avg_kpm_field_registered(client: TestClient) -> None:
+    fields = client.get("/api/v1/admin/fields", headers=ADMIN_HEADERS).json()["fields"]
+    entry = next(item for item in fields if item["key"] == "keyboard_avg_kpm")
+    assert entry["value_type"] == "float"
+    assert entry["privacy"] == "private"
+    assert entry["min_interval_seconds"] == 60

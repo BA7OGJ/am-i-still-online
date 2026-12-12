@@ -427,6 +427,63 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W15 · 主题切换 + 条件状态文案 + 平均敲击速度 —— ✅ 完成（2026-12-12）
+
+**所有者要求**：① 现在的界面太暗，做蓝粉白配色 + 样式切换 + 自定义样式；
+② 在线状态文本可自定义、支持条件触发；③ 客户端每分钟采样并上传**平均敲击速度**，
+用来驱动「奋笔疾书（大于某值）/ 干不动一点（小于某值）」这类可自定义预设状态。
+分工：主智能体做服务端契约与文档，三个子智能体分别做公开页主题、管理台编辑、客户端采样。
+
+**1. 服务端契约（主智能体）**
+
+| 项 | 内容 |
+|---|---|
+| 新字段 `keyboard_avg_kpm` | float / **private** / ttl 120 / **min_interval 60**，`BUILTIN_FIELDS` 第 22 个；`RANGES` 0–100,000 |
+| 新设置组 `status_rules` | `{enabled, rules[]}`，每条 `{field, op, value, text, tone}`；≤10 条、**按顺序首个命中**、文案 1–40 字 |
+| 规则字段白名单 | `keyboard_avg_kpm` / `keyboard_rate_kpm` / `keyboard_last_1m` / `cpu_percent` / `memory_percent` / `battery_percent` / `disk_percent` / `uptime_seconds` |
+| 规则语义 | **只替换展示文案**（`state_label`），不改活动判定算出的 `state`；只用新鲜证据（过期/不可用不参与）；可用 private 字段做条件 |
+| 主题 `mode` | `theme.mode` ∈ `light|dark`，默认改为 **light（蓝粉白）**：`#4f7cf7` / `#f48fb1` / 浅色渐变 / overlay 0.08 / card_opacity 0.92 |
+| 校验 | `_validate_status_rules`（未知键/非法字段/运算符/阈值/文案/色调/超 10 条 → 422）；`theme.mode` 非法 → 422 |
+
+**2. 公开页主题系统（子智能体 `theme-web`）**
+
+- `tokens.css` 拆成两套完整色板（`data-theme="light|dark"`），浅色是新的**蓝粉白**（白卡、蓝粉强调、正文 `#1e2430`，对比度 ≥ 4.5:1）；
+- 4 个访客可选预设：**樱雪**（蓝粉白）/ **雾蓝** / **深夜** / **墨绿**，选择写 `presence:theme`，**优先级：服务端 theme < 访客预设 < 所有者 custom_css**；
+- `ThemePanel` 显示当前预设名 + 展开选择 + 「跟随服务器」；隐私模式清 `presence:theme`；
+- 毛玻璃/背景图蒙层按 mode 区分（浅色用白蒙层，暗图也能读）；切主题不重排、不闪、`reduced-motion` 关闭过渡；
+- 真机渲染核验（headless Edge + CDP，非新增依赖）：1280/390/320 三种宽度、浅深两套，`scrollWidth == 视口宽`、溢出元素 0；像素采样确认浅底 `#f7f9fe`、深底 `#0b0d12`；管理台仍是深色未受影响。
+
+**3. 管理台（子智能体 `rules-admin`）**
+
+- 新增「状态文案」tab（`views/StatusRulesView.tsx`）：规则增删/上下移、字段与条件下拉、阈值、文案（≤40 字实时计数）、色调；整组 `PUT /settings/status_rules`；「恢复默认两条」；
+- 「界面 → 配色」与「设置 → 主题」共用 `admin/theme.ts`：模式 radio（light/dark）+ `<input type=color>` + 十六进制校验 + 两个快捷预设（蓝粉白 / 深夜），保存走整组 `PUT /settings/theme`（含 `mode`，修掉了从设置页保存会丢 mode 的隐患）。
+
+**4. 客户端（子智能体 `calc-client`）**
+
+- 新配置 `keyboard.sample_seconds`（默认 60，30–600）；
+- core 新增 `MinuteAverage`：**每满一个采样周期才结算一次**，`avg = 增量 × 60 / 实际跨度`（1 位小数）；周期内重复采集返回上次结果（不重算、不推进基线）；
+- 不可用语义沿用：周期未满 / 计数回退 / 来源不可用 / 跨度 > 2×周期 → `unavailable`，**0.0 只有在真的整分钟没敲时出现**；
+- Windows 新增第 3 个采集器 `keyboard_avg_kpm`（interval 60），`status()["keyboard"]` 增加 `avg_kpm` / `avg_settled_at`；
+- **时间戳**：字段走 `POST /fields`，请求体 `observed_at` 就是采样时刻（已满足「上传带时间戳」），本地另在 status 里记结算时刻便于排错。
+
+**回归（同一台机）**
+
+| 套件 | 结果 |
+|---|---|
+| `backend/` | **219 passed**（200 → +19）；`ruff` 全绿；`mypy app` 35 files no issues |
+| `frontend/` | **182 passed / 19 文件**（133 → +49）；`tsc --noEmit` 通过；双入口构建成功（主 CSS 12.38 kB / 管理 JS 52.65 kB，gzip 15.57） |
+| `clients/core/` | **150 passed**（110 → +40）；`ruff` 全绿 |
+| `clients/windows/` | **119 passed**（106 → +13）；`ruff` 全绿 |
+| `linux/` | 零改动 |
+
+**未做 / 待确认**
+
+- 公开页与管理台的「主题」编辑入口有两处（界面页配色 / 设置页主题），本轮已共用同一份 payload 逻辑，**要不要只保留一处**等所有者决定；
+- `custom_css` 想覆盖 `--accent` 这类变量需要 `!important`（服务端/预设写在 `<html>` 内联样式上），已写进 `UI.md §5.7`；
+- 规则触发只改了文案，**没做**「按规则换卡片颜色」（`tone` 目前只透传、前端未用于配色）；
+- 实机验证待做：解锁后敲 1 分钟，看 `keyboard_avg_kpm` 结算与「奋笔疾书/干不动一点」是否按阈值切换。
+
+---
 ### W14 · 版本回报 + 公开页/管理台 UI 扩展 —— ✅ 完成（2026-12-12）
 
 **背景**：所有者问「接口有没有版本回报」→ 答案是没有（`/healthz` 只回 `{"status":"ok"}`，

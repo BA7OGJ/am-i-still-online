@@ -38,6 +38,7 @@ def _payload(session: Session, now: int) -> dict[str, Any]:
         thresholds=get_thresholds(session),
         theme=get_group(session, "theme"),
         page=get_group(session, "public_page"),
+        rules=get_group(session, "status_rules"),
         ui=get_group(session, "ui"),
     )
 

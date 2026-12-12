@@ -1,8 +1,44 @@
-/* 设计令牌 —— 极简深色。
-   主题色仍由服务端 settings.theme 下发（JS 写入 :root 上的同名变量），
-   这里只放安全默认值与不参与主题化的结构色。 */
+/* 设计令牌 —— 双色板。
+ *
+ * :root（无 data-theme）保持原来的深色，管理台和公开页首帧都安全；
+ * 公开页的 App 会在首屏把 <html data-theme> 写成 light（默认）或 dark。
+ *
+ *   :root[data-theme="light"]  蓝粉白（公开页默认）
+ *   :root[data-theme="dark"]   原有深色
+ *
+ * 颜色一律只在这里定义；组件与 global.css 只引用变量，不写死色值。
+ * 服务端 settings.theme 会通过 JS 写到 <html> 内联样式上覆盖 accent/accent2/
+ * bg-image/bg-overlay；访客预设再覆盖一次（见 lib/theme.ts 头部注释的优先级）。
+ */
 
 :root {
+  /* 结构：派生自 surface，跟随 mode 自动变化 */
+  --card: var(--surface);
+  --card-2: var(--surface-2);
+  --card-border: var(--border);
+
+  /* 背景层：--bg-image 由主题或 ui.background_image 写入，global.css 只负责绘制 */
+  --bg-image: none;
+  --bg-overlay: transparent;
+
+  /* 卡片表面：平面模式不透明；html.glass 时换成半透明玻璃（lib/ui.ts 写尺寸） */
+  --card-alpha: 1;
+  --glass-blur: 0px;
+  --shadow: none;
+
+  /* 移动端安全区（iPhone 底部横条） */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --duration: 0.15s;
+}
+
+/* ---------- 深色（原「极简深色」，数值保持原样） ---------- */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
   --accent: #6ea8fe;
   --accent-2: #8b8cf0;
 
@@ -10,30 +46,22 @@
   --text-dim: #949aa5;
   --text-faint: #626873;
 
-  /* 结构色：平面、无透明叠层，保证任何背景下对比稳定 */
   --bg-color: #0a0b0d;
   --surface: #101216;
   --surface-2: #0d0f12;
   --border: #1d2026;
   --border-strong: #2b2f36;
 
-  /* 背景层：--bg-image 由主题（gradient/color/image）或 ui.background_image 写入，
-     由 global.css 的固定背景层绘制；--bg-overlay 只用于背景图上的暗化遮罩。 */
-  --bg-image: none;
-  --bg-overlay: transparent;
+  /* 背景图上的暗化蒙层（JS 会按服务端 overlay 覆盖 --bg-overlay 的 alpha） */
+  --bg-overlay-gradient: linear-gradient(180deg, rgba(6, 8, 12, 0.35), rgba(6, 8, 12, 0.6));
 
-  /* 卡片表面层：平面模式下是不透明色；html.glass 时改成半透明玻璃。
-     --glass-blur / --card-alpha 由 lib/ui.ts 按 ui.glass 写到 :root。 */
-  --card: var(--surface);
-  --card-2: var(--surface-2);
-  --card-border: var(--border);
-  --card-alpha: 1;
-  --glass-blur: 0px;
-  --shadow: none;
-  --card-opacity: 1;
+  /* 毛玻璃：深色半透明底 + 极淡描边 */
+  --glass-rgb: 17, 20, 27;
+  --glass-rgb-2: 13, 15, 18;
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
-  /* 移动端安全区（iPhone 底部横条） */
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --card-opacity: 0.58;
 
   --state-active: #3ecf8e;
   --state-recent: #e0b355;
@@ -42,7 +70,62 @@
   --state-offline: #4a5058;
   --state-unknown: #8b8cf0;
 
-  --radius-card: 10px;
-  --radius-pill: 999px;
-  --duration: 0.15s;
+  /* 前台分类（小面积文字点缀） */
+  --cat-chat: #7fc7b2;
+  --cat-entertainment: #d8a97a;
+  --cat-browse: #8fb4d9;
+
+  --link: #8fb6ff;
+  --focus-ring: #8fb6ff;
+  --selection-bg: #1f3557;
+  --selection-text: #eaf1ff;
+}
+
+/* ---------- 浅色：蓝粉白（公开页默认） ----------
+ * 对比度（WCAG AA，正文对 #f7f9ff / #ffffff）：
+ *   --text 14.8:1 / 15.6:1，--text-dim 5.6:1 / 5.9:1，--text-faint 4.7:1 / 5.0:1。
+ * 弱文字没有采用 #8f98ab（浅底上只有 2.7:1，不达 AA），改用 #667085。 */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --accent: #4f7cf7;
+  --accent-2: #f48fb1;
+
+  --text: #1e2430;
+  --text-dim: #5b6478;
+  --text-faint: #667085;
+
+  --bg-color: #f7f9ff;
+  --surface: #ffffff;
+  --surface-2: #f3f6fd;
+  --border: #e6ebf5;
+  --border-strong: #d5ddec;
+
+  /* 浅色背景图用白色蒙层，别用纯黑（会把整页压灰） */
+  --bg-overlay-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.78));
+
+  /* 毛玻璃：白底半透明 + 淡描边，浅色下也清爽（只加一丝投影把卡片和背景分开） */
+  --glass-rgb: 255, 255, 255;
+  --glass-rgb-2: 250, 252, 255;
+  --glass-border: rgba(30, 36, 48, 0.1);
+  --glass-shadow: 0 1px 2px rgba(30, 36, 48, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --card-opacity: 0.92;
+
+  /* 六种状态色在浅底上重取，保证 12px 标签文字 ≥ 4.5:1 */
+  --state-active: #157a4f;
+  --state-recent: #1d5fbf;
+  --state-idle: #6b7280;
+  --state-locked: #6d4bc4;
+  --state-offline: #b42318;
+  --state-unknown: #64748b;
+
+  --cat-chat: #1c7a63;
+  --cat-entertainment: #95601f;
+  --cat-browse: #2f6a9e;
+
+  --link: #2b57c8;
+  --focus-ring: #2f6feb;
+  --selection-bg: #cfe0ff;
+  --selection-text: #1e2430;
 }

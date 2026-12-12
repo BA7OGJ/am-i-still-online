@@ -6,10 +6,12 @@
 - 累计总次数的整数（单调不减；跨天重置或外部软件重启时可能回退）；
 - 采样时刻（Unix 秒）。
 
-把累计计数换成两个**对外唯一的输出**：
+把累计计数换成三个**对外唯一的输出**：
 
 - ``active``：统计窗口内的敲击是否达到阈值（默认「60 秒内 ≥ 50 次」）；
-- ``rate_per_minute``：换算到每分钟的敲击速率（浮点数，保留两位小数）。
+- ``rate_per_minute``：换算到每分钟的敲击速率（浮点数，保留两位小数）；
+- ``MinuteAverage``：**每 N 秒（默认 60）采样一次再计算**的平均敲击速度
+  （浮点数，保留一位小数；周期内重复读取返回上一次结算的结果）。
 
 三条不可放宽的规则：
 
@@ -174,5 +176,185 @@ class KeyboardActivityTracker:
             count_in_window=0,
             window_seconds=self._window,
             observed_at=now,
+            reason=reason,
+        )
+
+
+# --------------------------------------------------------------- 每分钟平均值
+# 「平均敲击速度」的采样口径：与 ``config.keyboard.sample_seconds`` 的合法范围一致。
+MIN_SAMPLE_SECONDS = 30
+MAX_SAMPLE_SECONDS = 600
+DEFAULT_SAMPLE_SECONDS = 60
+# 结算跨度下限：不到采样周期的 80% 就不算「一次周期采样」，宁可不给值。
+MIN_SPAN_RATIO = 0.8
+# 结算跨度上限：超过周期的 2 倍说明中间漏采，差值不再代表一次可靠的平均。
+MAX_SPAN_RATIO = 2.0
+
+
+def average_per_minute(count: int, span_seconds: int, sample_seconds: int) -> float | None:
+    """把「一段跨度内的累计增量」换算成每分钟次数（保留一位小数）。
+
+    跨度为非正、增量为负、或跨度短于 ``sample_seconds`` 的 80% 时返回 ``None``：
+    样本太短时换算出来的数字不配叫「每分钟平均」，不能拿它冒充。
+    80% 判据用整数比较 ``span * 5 < sample * 4``，避免浮点边界抖动。
+    """
+    if int(sample_seconds) <= 0 or int(span_seconds) <= 0 or int(count) < 0:
+        return None
+    if int(span_seconds) * 5 < int(sample_seconds) * 4:
+        return None
+    return round(int(count) * 60.0 / int(span_seconds), 1)
+
+
+@dataclass(frozen=True, slots=True)
+class AverageReading:
+    """一次「每分钟平均敲击次数」结算的结果（只有数字与本地诊断原因）。"""
+
+    available: bool
+    value: float | None
+    settled_at: int | None
+    span_seconds: int
+    count: int
+    reason: str | None = None
+
+
+class MinuteAverage:
+    """按固定采样周期结算「每分钟平均敲击次数」。
+
+    与 :class:`KeyboardActivityTracker` 的滑动窗口不同，这里要的是**每 N 秒一次**的
+    平均值：
+
+    - 周期没跑满（``now - 上次结算 < sample_seconds``）时**不重算也不推进基线**，
+      直接返回上一次结算的结果与结算时刻；
+    - 只有跨度 ≥ ``sample_seconds`` 才结算：``avg = 增量 * 60 / 实际跨度``，
+      并把基线推进到本次结算时刻（下一周期重新累积）；
+    - 计数回退（跨天重置/外部软件重启）时丢弃旧值、重建基线；
+    - 跨度超过周期的 2 倍视为采样中断，同样重建基线并判不可用。
+
+    因此「周期内重复 collect」不会把同一次增长重复计入，也不会每轮都刷新数值。
+    """
+
+    def __init__(self, sample_seconds: int = DEFAULT_SAMPLE_SECONDS) -> None:
+        if isinstance(sample_seconds, bool) or not isinstance(sample_seconds, int):
+            raise ValueError("sample_seconds 必须是整数")
+        if sample_seconds < MIN_SAMPLE_SECONDS or sample_seconds > MAX_SAMPLE_SECONDS:
+            raise ValueError(
+                f"sample_seconds 必须在 {MIN_SAMPLE_SECONDS}–{MAX_SAMPLE_SECONDS} 之间"
+            )
+        self._sample = int(sample_seconds)
+        # 基线：上一次结算（或首次采样）的时刻与当时的累计计数。
+        self._baseline_at: int | None = None
+        self._baseline_total: int | None = None
+        # 上一次结算的结果：周期未满时原样复述，绝不重算。
+        self._value: float | None = None
+        self._settled_at: int | None = None
+        self._span = 0
+        self._count = 0
+
+    # ------------------------------------------------------------------ 读取
+    @property
+    def sample_seconds(self) -> int:
+        return self._sample
+
+    @property
+    def value(self) -> float | None:
+        """上一次结算的平均值（还没有结算过时为 None）。"""
+        return self._value
+
+    @property
+    def settled_at(self) -> int | None:
+        """上一次结算的时刻（Unix 秒；还没有结算过时为 None）。"""
+        return self._settled_at
+
+    def reset(self) -> None:
+        """丢弃全部基线与上一次结算结果。"""
+        self._baseline_at = None
+        self._baseline_total = None
+        self._value = None
+        self._settled_at = None
+        self._span = 0
+        self._count = 0
+
+    # ------------------------------------------------------------------ 采样
+    def settle(self, total: int | None, now: int) -> AverageReading:
+        """记录一次累计计数；只有跑满一个采样周期才会结算出新的平均值。
+
+        ``total=None``（来源不可用）只返回不可用，**不清空基线**：来源恢复后若本周期
+        还没跨过中断上限，仍可以正常结算。
+        """
+        moment = int(now)
+        if total is None:
+            return self._unavailable("计数来源不可用")
+        if isinstance(total, bool) or not isinstance(total, int):
+            raise ValueError("累计计数必须是整数")
+        if total < 0:
+            raise ValueError("累计计数不能为负")
+
+        if self._baseline_at is None or self._baseline_total is None:
+            self._advance_baseline(moment, total)
+            return self._unavailable("尚未跑满首个采样周期")
+
+        if total < self._baseline_total:
+            # 计数回退：跨天重置或外部软件重启。旧平均值不再代表当前速度，直接作废。
+            self._rebase(moment, total)
+            return self._unavailable("累计计数已重置，等待新基线")
+        if moment < self._baseline_at:
+            # 时钟回拨：不把它当成新样本，避免时间轴错乱。
+            return self._unavailable("采样时刻回退")
+
+        span = moment - self._baseline_at
+        if span < self._sample:
+            # 周期没跑满：返回上一次结算的结果（既不重算，也不推进基线）。
+            if self._value is None or self._settled_at is None:
+                return self._unavailable("采样周期未满")
+            return AverageReading(
+                available=True,
+                value=self._value,
+                settled_at=self._settled_at,
+                span_seconds=self._span,
+                count=self._count,
+            )
+        if span > self._sample * MAX_SPAN_RATIO:
+            # 采样中断：中间漏采太久，累计差值不再代表一次可靠的平均。
+            self._rebase(moment, total)
+            return self._unavailable("采样中断，跨度超过采样周期的 2 倍")
+
+        count = total - self._baseline_total
+        value = average_per_minute(count, span, self._sample)
+        if value is None:
+            # 防御分支：正常流程下跨度 ≥ 采样周期，这里只是兜底。
+            return self._unavailable("结算跨度不足采样周期的 80%")
+        self._value = value
+        self._settled_at = moment
+        self._span = span
+        self._count = count
+        self._advance_baseline(moment, total)
+        return AverageReading(
+            available=True,
+            value=value,
+            settled_at=moment,
+            span_seconds=span,
+            count=count,
+        )
+
+    # ------------------------------------------------------------------ 内部
+    def _advance_baseline(self, moment: int, total: int) -> None:
+        self._baseline_at = moment
+        self._baseline_total = total
+
+    def _rebase(self, moment: int, total: int) -> None:
+        """重建基线并作废上一次结算结果（不可用语义：不拿旧值冒充）。"""
+        self._advance_baseline(moment, total)
+        self._value = None
+        self._settled_at = None
+        self._span = 0
+        self._count = 0
+
+    def _unavailable(self, reason: str) -> AverageReading:
+        return AverageReading(
+            available=False,
+            value=None,
+            settled_at=None,
+            span_seconds=0,
+            count=0,
             reason=reason,
         )

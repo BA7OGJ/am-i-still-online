@@ -21,6 +21,12 @@
 |---|---|---|
 | ``keyboard_active`` | boolean | 统计窗口内累计敲击是否达到阈值（默认 60 秒 ≥ 50 次） |
 | ``keyboard_rate_kpm`` | float | 每分钟敲击速率（两位小数） |
+| ``keyboard_avg_kpm`` | float | 每分钟平均敲击次数（按采样周期结算，一位小数） |
+
+``keyboard_avg_kpm`` 的采样口径与另外两个不同：由
+:class:`~presence_client_core.keyboard_counter.MinuteAverage` **每满一个采样周期
+（默认 60 秒）才结算一次**，周期内重复采集返回上一次结算的结果（不是每轮重算，
+也不会每个采集周期都推进窗口）。
 
 读不到、格式不对、不是今天的数据 → 一律 ``unavailable``：既不猜测也不回填旧值
 （``agent.md`` §6.3）。
@@ -40,7 +46,11 @@ from pathlib import Path
 from typing import Any
 
 from presence_client_core.config import ClientConfig
-from presence_client_core.keyboard_counter import KeyboardActivity, KeyboardActivityTracker
+from presence_client_core.keyboard_counter import (
+    KeyboardActivity,
+    KeyboardActivityTracker,
+    MinuteAverage,
+)
 from presence_client_core.models import Collector, CollectResult
 
 from .guard import collect_guard
@@ -291,14 +301,56 @@ class KeyboardRateCollector(_KeyboardActivityCollector):
         return activity.rate_per_minute
 
 
+class KeyboardAvgKpmCollector:
+    """浮点数：每分钟平均敲击次数（每个采样周期结算一次，保留一位小数）。
+
+    与滑动窗口的两个采集器不同，这里不共用 ``KeyboardActivityTracker``：
+    平均值要的是「每 N 秒一段」的结算，周期没跑满时**复述上一次结算的结果**，
+    而不是像滑动窗口那样每轮都重算。是否可用由 ``MinuteAverage`` 判定
+    （周期未跑满、跨度不足、采样中断、计数回退一律不可用，不用 0 冒充）。
+    """
+
+    module = "keyboard"
+    # 服务端 min_interval = 60：平均值每满一个采样周期才变一次。
+    interval_seconds = 60
+    key = "keyboard_avg_kpm"
+
+    def __init__(
+        self,
+        average: MinuteAverage,
+        source: KeyStatsTotalSource,
+        *,
+        clock: Clock | None = None,
+    ) -> None:
+        self._average = average
+        self._source = source
+        self._clock = clock or time.time
+        # 最近一次结算时刻（Unix 秒）。只用于本地状态展示，不参与上报。
+        self.settled_at: int | None = None
+
+    def collect(self) -> CollectResult:
+        return collect_guard(self.module, self._collect)
+
+    def _collect(self) -> CollectResult:
+        reading = self._source.read()
+        if reading.total is None:
+            return CollectResult.unavailable(reading.reason or "键盘计数来源不可用")
+        settled = self._average.settle(reading.total, int(self._clock()))
+        self.settled_at = settled.settled_at
+        if not settled.available or settled.value is None:
+            return CollectResult.unavailable(settled.reason or "平均敲击速度不可用")
+        return CollectResult.ok(settled.value)
+
+
 def build_keyboard_collectors(
     config: ClientConfig,
     *,
     source: KeyStatsTotalSource | None = None,
     tracker: KeyboardActivityTracker | None = None,
+    average: MinuteAverage | None = None,
     clock: Clock | None = None,
 ) -> Sequence[Collector]:
-    """按配置决定是否产出两个键盘采集器。
+    """按配置决定是否产出三个键盘采集器。
 
     与本地 HTTP 接收端一致，**双开关**同时为真才生效：
     ``modules.keyboard`` 与 ``keyboard.enabled``；另外 ``keyboard.source``
@@ -313,7 +365,11 @@ def build_keyboard_collectors(
         window_seconds=config.keyboard.active_window_seconds,
         threshold_per_minute=config.keyboard.active_threshold_per_minute,
     )
+    resolved_average = average or MinuteAverage(
+        sample_seconds=config.keyboard.sample_seconds
+    )
     return (
         KeyboardActiveCollector(resolved_tracker, resolved_source, clock=clock),
         KeyboardRateCollector(resolved_tracker, resolved_source, clock=clock),
+        KeyboardAvgKpmCollector(resolved_average, resolved_source, clock=clock),
     )

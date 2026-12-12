@@ -8,6 +8,7 @@ from .foreground import ForegroundCollector
 from .guard import collect_guard
 from .keyboard import (
     KeyboardActiveCollector,
+    KeyboardAvgKpmCollector,
     KeyboardRateCollector,
     KeyStatsTotalSource,
     build_keyboard_collectors,
@@ -26,6 +27,7 @@ __all__ = [
     "ForegroundCollector",
     "KeyStatsTotalSource",
     "KeyboardActiveCollector",
+    "KeyboardAvgKpmCollector",
     "KeyboardRateCollector",
     "LastInputCollector",
     "MemoryPercentCollector",

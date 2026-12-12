@@ -7,13 +7,15 @@ import { Devices } from "./views/Devices";
 import { FieldsView } from "./views/FieldsView";
 import { InterfaceView } from "./views/InterfaceView";
 import { SettingsView } from "./views/SettingsView";
+import { StatusRulesView } from "./views/StatusRulesView";
 
-type Tab = "dashboard" | "devices" | "fields" | "interface" | "settings";
+type Tab = "dashboard" | "devices" | "fields" | "status_rules" | "interface" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "dashboard", label: "总览" },
   { id: "devices", label: "设备" },
   { id: "fields", label: "键值" },
+  { id: "status_rules", label: "状态文案" },
   { id: "interface", label: "界面" },
   { id: "settings", label: "设置" },
 ];
@@ -159,6 +161,9 @@ export function App() {
       ) : null}
       {tab === "fields" ? (
         <FieldsView api={instance} onChanged={() => refreshSession(instance)} />
+      ) : null}
+      {tab === "status_rules" ? (
+        <StatusRulesView api={instance} onChanged={() => refreshSession(instance)} />
       ) : null}
       {tab === "interface" ? (
         <InterfaceView api={instance} onChanged={() => refreshSession(instance)} />

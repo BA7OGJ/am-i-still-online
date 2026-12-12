@@ -550,3 +550,34 @@ code {
     align-items: flex-start;
   }
 }
+
+/* ---------- 状态文案规则：每行一条规则，窄屏自动换行 ---------- */
+.adm-rule-row {
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.adm-rule-index {
+  min-width: 46px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 主题配色：色块 + 十六进制文本框 ---------- */
+.adm-color-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.adm-color-field .adm-row {
+  flex-wrap: nowrap;
+}
+.adm-color-field input[type="color"] {
+  padding: 2px;
+  width: 44px;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-color);
+}

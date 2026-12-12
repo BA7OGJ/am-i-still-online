@@ -15,6 +15,30 @@ export function charLength(value: string): number {
   return Array.from(value).length;
 }
 
+/** 十六进制颜色：与后端一致，允许 #rgb / #rgba / #rrggbb / #rrggbbaa。 */
+export function isHexColor(value: string): boolean {
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(
+    value.trim(),
+  );
+}
+
+/**
+ * 把任意合法色值归一成 `<input type="color">` 能接受的形式（只认 #rrggbb）：
+ * `#rgb` / `#rgba` 按位展开，`#rrggbbaa` 丢掉 alpha；不合法时回退到 fallback。
+ */
+export function toColorInputValue(value: string, fallback = "#000000"): string {
+  const raw = value.trim();
+  if (!isHexColor(raw)) return fallback;
+  const digits = raw.slice(1);
+  if (digits.length === 3 || digits.length === 4) {
+    const r = digits.charAt(0);
+    const g = digits.charAt(1);
+    const b = digits.charAt(2);
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  return `#${digits.slice(0, 6)}`;
+}
+
 /**
  * 只允许 `http(s)://` 的绝对 URL。
  * 空字符串是否合法由调用方决定（背景图/头像都允许留空）。

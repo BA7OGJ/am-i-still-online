@@ -186,6 +186,7 @@ keyboard:               # 与 modules.keyboard 同时为 true 才生效
   source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
   active_threshold_per_minute: 50   # 1–100000
   active_window_seconds: 60         # 60–3600（窗口太短会让阈值失去意义）
+  sample_seconds: 60                # 30–600，平均敲击速度的采样周期
   listen_host: "127.0.0.1"   # 只允许回环
   listen_port: 17891
   window_seconds: 900

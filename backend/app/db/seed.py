@@ -59,6 +59,8 @@ BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None
     # 速率按「新增字段默认 private」只存储、不对外展示。
     ("keyboard_active", "键盘活跃", "boolean", "public", 120, 15, None, "keyboard"),
     ("keyboard_rate_kpm", "键盘速率", "float", "private", 120, 15, "次/分", "keyboard"),
+    # 平均敲击速度：客户端每 60 秒采样一次再计算（min_interval 与服务端节流一致）。
+    ("keyboard_avg_kpm", "平均敲击速度", "float", "private", 120, 60, "次/分", "keyboard"),
 )
 
 FIELD_ENUMS: dict[str, list[str]] = {
@@ -76,14 +78,17 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "bio": "现在可能在忙，发消息我会尽快看",
     },
     "theme": {
-        "accent": "#7c9cff",
-        "accent2": "#a78bfa",
+        # 所有者 2026-12-12 决定：默认改成「蓝粉白」浅色；
+        # 原深色仍可通过 mode=dark 或访客预设切回。
+        "mode": "light",
+        "accent": "#4f7cf7",
+        "accent2": "#f48fb1",
         "background": "gradient",
         "background_value": (
-            "linear-gradient(135deg, #0b0d12 0%, #141a2e 45%, #1c1430 100%)"
+            "linear-gradient(160deg, #f7faff 0%, #fdf3f8 55%, #eef3ff 100%)"
         ),
-        "overlay": 0.55,
-        "card_opacity": 0.58,
+        "overlay": 0.08,
+        "card_opacity": 0.92,
     },
     "status_labels": {
         "device.active": "正在使用",
@@ -146,7 +151,28 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         # 变化小于该百分比时视为抖动，直接忽略（0 表示只要变化就上屏）。
         "debounce_threshold_percent": 3,
     },
-    # 公开页外观与「可注入」配置（管理台「界面」页在线可改）。
+    # 在线状态文案的条件替换（所有者 2026-12-12 决定）：
+    # 按数组顺序匹配，**首个命中**生效；规则把设备卡片上的状态文字替换成自定义文案。
+    # 只做「文案替换」，不改 activity engine 判出的 state（颜色/语义仍由 state 决定）。
+    "status_rules": {
+        "enabled": True,
+        "rules": [
+            {
+                "field": "keyboard_avg_kpm",
+                "op": ">=",
+                "value": 120,
+                "text": "奋笔疾书",
+                "tone": "ok",
+            },
+            {
+                "field": "keyboard_avg_kpm",
+                "op": "<",
+                "value": 10,
+                "text": "干不动一点",
+                "tone": "warn",
+            },
+        ],
+    },    # 公开页外观与「可注入」配置（管理台「界面」页在线可改）。
     # 警告：custom_css / custom_js 会**原样发布到公开页**，只应放样式与展示脚本，
     # 绝不能放任何密钥或隐私数据 —— 它们对所有访客可见。
     "ui": {

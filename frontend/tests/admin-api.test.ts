@@ -168,4 +168,55 @@ describe("admin api", () => {
     const headers = (call[1]?.headers ?? {}) as Record<string, string>;
     expect(headers["Authorization"]).toBeUndefined();
   });
+
+  it("状态文案整组保存打到 /settings/status_rules，body 包成 {value}", async () => {
+    const spy = mockFetch({ status: 200, body: { ok: true } });
+    const rules = {
+      enabled: true,
+      rules: [
+        {
+          field: "keyboard_avg_kpm",
+          op: ">=",
+          value: 120,
+          text: "奋笔疾书",
+          tone: "ok",
+        },
+      ],
+    };
+    await createApi("t").putSetting("status_rules", rules);
+
+    const call = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/settings/status_rules");
+    expect(call[1].method).toBe("PUT");
+    expect(JSON.parse(String(call[1].body))).toEqual({ value: rules });
+  });
+
+  it("主题整组保存打到 /settings/theme，body 带 mode 且不含 ui 的键", async () => {
+    const spy = mockFetch({ status: 200, body: { ok: true } });
+    const theme = {
+      mode: "light",
+      accent: "#4f7cf7",
+      accent2: "#f48fb1",
+      background: "gradient",
+      background_value: "linear-gradient(160deg,#f7faff,#fdf3f8)",
+      overlay: 0.08,
+      card_opacity: 0.92,
+    };
+    await createApi("t").putSetting("theme", theme);
+
+    const call = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/settings/theme");
+    expect(call[1].method).toBe("PUT");
+    const body = JSON.parse(String(call[1].body)) as { value: Record<string, unknown> };
+    expect(body.value["mode"]).toBe("light");
+    expect(Object.keys(body.value).sort()).toEqual([
+      "accent",
+      "accent2",
+      "background",
+      "background_value",
+      "card_opacity",
+      "mode",
+      "overlay",
+    ]);
+  });
 });

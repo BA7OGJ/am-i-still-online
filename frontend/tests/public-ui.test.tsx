@@ -43,6 +43,7 @@ function calledUrls(mock: ReturnType<typeof stubFetch>): string[] {
 
 function resetRoot(): void {
   document.documentElement.removeAttribute("style");
+  document.documentElement.removeAttribute("data-theme");
   document.documentElement.className = "";
 }
 
@@ -144,6 +145,52 @@ describe("毛玻璃与背景图", () => {
 });
 
 describe("自定义 CSS / JS 注入", () => {
+  it("注入节点在 <head> 末尾：样式表顺序上位于主题之后", async () => {
+    stubFetch({
+      presence: makePresence({
+        ui: makeUi({ custom_css: ":root{--accent:#123456}" }),
+      }),
+    });
+    render(<App />);
+    await screen.findByText("Windows 主机");
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-presence-custom="css"]')).toHaveLength(1);
+    });
+    const node = document.querySelector('[data-presence-custom="css"]');
+    // 追加到 head 最后 → 普通作者样式在主题变量之后生效（详见 UI.md §5.7）
+    expect(document.head.lastElementChild).toBe(node);
+    // 主题变量已经写在 <html> 内联样式上（custom_css 要覆盖需 !important）
+    expect(document.documentElement.style.getPropertyValue("--accent")).not.toBe("");
+  });
+
+  it("切换访客预设（data-theme 变化）不会删除注入的节点", async () => {
+    stubFetch({
+      presence: makePresence({
+        ui: makeUi({ custom_css: ".footer-main{color:red}", custom_js: "void 0;" }),
+      }),
+    });
+    render(<App />);
+    await screen.findByText("Windows 主机");
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-presence-custom="css"]')).toHaveLength(1);
+    });
+    const cssNode = document.querySelector('[data-presence-custom="css"]');
+    const jsNode = document.querySelector('[data-presence-custom="js"]');
+
+    fireEvent.click(screen.getByRole("button", { name: /主题设置/ }));
+    fireEvent.click(screen.getByRole("button", { name: /深夜/ }));
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    });
+    // 注入逻辑按内容去重，切主题不会重建/删除节点
+    expect(document.querySelector('[data-presence-custom="css"]')).toBe(cssNode);
+    expect(document.querySelector('[data-presence-custom="js"]')).toBe(jsNode);
+    expect(document.querySelectorAll('[data-presence-custom="css"]')).toHaveLength(1);
+  });
+
   it("同一份内容只注入一次", async () => {
     stubFetch({
       presence: makePresence({

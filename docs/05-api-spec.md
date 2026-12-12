@@ -920,7 +920,7 @@ POST /api/v1/admin/session
 `POST /admin/fields`、`POST /admin/controls/hide-all`、`GET /admin/audit`、
 `POST /admin/data/export`、`POST /admin/data/purge`、`POST /admin/session`（密码登录）。
 
-## 7. 字段 registry（21 个内置键）
+## 7. 字段 registry（22 个内置键）
 
 ### 7.1 获取方式
 
@@ -930,7 +930,7 @@ POST /api/v1/admin/session
 - 枚举：`backend/app/db/seed.py::FIELD_ENUMS`。
 - 不存在公开的字段注册表接口（registry 含隐私级别与停用字段，不对外暴露）。
 
-### 7.2 完整字段表（21 个）
+### 7.2 完整字段表（22 个）
 
 | # | key | 名称 | 类型 | 隐私 | ttl | 最小间隔 | 取值约束 |
 |---|---|---|---|---|---|---|---|
@@ -955,6 +955,7 @@ POST /api/v1/admin/session
 | 19 | `keyboard_last_activity_at` | 键盘最近活动 | timestamp | private | 120 | 15 | 整数时间戳；`0 ≤ v ≤ 服务端时间+300` |
 | 20 | `keyboard_active` | 键盘活跃 | boolean | public | 120 | 15 | 严格布尔（客户端本地按阈值判定） |
 | 21 | `keyboard_rate_kpm` | 键盘速率 | float | private | 120 | 15 | 0–100,000，单位 `次/分` |
+| 22 | `keyboard_avg_kpm` | 平均敲击速度 | float | private | 120 | 60 | 0–100,000，单位 `次/分`；客户端**每 60 秒采样一次**再结算 |
 
 ### 7.3 类型语义
 
@@ -1046,3 +1047,35 @@ GET /readyz    → 200 {"status": "ok", "db": "ok"}     （就绪，执行 SELEC
 | 2026-12-12 | §5.1/§5.2 标注顶层稳定键；§5.4 指向 docs/12 的展示节拍 `page` 与设置组 `public_page` | 保持与公开响应一致，同时不在本规格重复前端去抖细节 |
 | 2026-12-12 | §7.4 记录 `online`、Android `screen_unlocked`/`battery_health`、`quality=approximate` 等未注册/未实现不一致 | 只记录不修改服务端，交主代理决定 |
 | 2026-12-12 | §2 修正设备上报鉴权顺序与 `server-time` 也需防重放头；§9 管理接口未限流 | 与 `deps.py`、`replay.py` 对齐 |
+
+### 7.5 在线状态文案规则（`status_rules`，2026-12-12 新增）
+
+设备卡片上的「状态文字」可以被所有者自定义：按规则匹配某个数值字段，命中的第一条把文案替换掉。
+
+```jsonc
+// settings.status_rules（PUT /api/v1/admin/settings/status_rules，整组替换）
+{
+  "enabled": true,
+  "rules": [
+    { "field": "keyboard_avg_kpm", "op": ">=", "value": 120, "text": "奋笔疾书",  "tone": "ok"   },
+    { "field": "keyboard_avg_kpm", "op": "<",  "value": 10,  "text": "干不动一点", "tone": "warn" }
+  ]
+}
+```
+
+| 约束 | 说明 |
+|---|---|
+| 条数 | ≤ 10，**按数组顺序匹配，首个命中生效** |
+| `field` | `keyboard_avg_kpm`、`keyboard_rate_kpm`、`keyboard_last_1m`、`cpu_percent`、`memory_percent`、`battery_percent`、`disk_percent`、`uptime_seconds` |
+| `op` | `>`、`>=`、`<`、`<=`、`==`、`!=` |
+| `value` | 数字，0–10,000,000 |
+| `text` | 1–40 字符，不含控制字符 |
+| `tone` | `ok` / `warn` / `busy` / `none`（仅用于配色提示） |
+
+语义与边界：
+
+- **只替换文案**：设备对象的 `state` 仍由活动判定算出（决定配色与语义），规则只改 `state_label`；
+- **只用新鲜证据**：字段超过 TTL（或 quality 不是 `ok`）时不参与匹配，避免用过期值编故事；
+- **可以使用 private 字段**：规则在服务端用原始值判定，不受公开字段白名单限制
+  （例如 `keyboard_avg_kpm` 是 private，但公开页仍会显示它触发的「奋笔疾书」）；
+- 没有任何规则命中时回退到 `status_labels["device.<state>"]`。

@@ -98,6 +98,54 @@ export interface AdminPresence {
 
 export type SettingsMap = Record<string, Record<string, unknown>>;
 
+/**
+ * 在线状态文案规则（`settings.status_rules`）。
+ *
+ * 只做「文案替换」：按数组顺序匹配，**首个命中**的规则把设备卡片的 `state_label`
+ * 换成 `text`；只在字段新鲜时生效。前端不实现匹配，只负责编辑与前置校验。
+ */
+export type StatusRuleField =
+  | "keyboard_avg_kpm"
+  | "keyboard_rate_kpm"
+  | "keyboard_last_1m"
+  | "cpu_percent"
+  | "memory_percent"
+  | "battery_percent"
+  | "disk_percent"
+  | "uptime_seconds";
+
+export type StatusRuleOp = ">" | ">=" | "<" | "<=" | "==" | "!=";
+
+/** 色调只影响配色；未识别的值由后端拒收，前端给下拉白名单。 */
+export type StatusRuleTone = "ok" | "warn" | "busy" | "none";
+
+export type StatusRule = {
+  field: StatusRuleField;
+  op: StatusRuleOp;
+  value: number;
+  text: string;
+  tone: StatusRuleTone;
+};
+
+export type StatusRules = {
+  enabled: boolean;
+  rules: StatusRule[];
+};
+
+/** 主题模式：浅色（默认，蓝粉白）/ 深色。 */
+export type ThemeMode = "light" | "dark";
+
+/** `settings.theme` 的整组形状（服务端是整组替换语义）。 */
+export type ThemeSettings = {
+  mode: ThemeMode;
+  accent: string;
+  accent2: string;
+  background: string;
+  background_value: string;
+  overlay: number;
+  card_opacity: number;
+};
+
 /** `GET /api/v1/public/version`（公开，无需 Token）的响应。 */
 export interface ServerVersion {
   name: string;

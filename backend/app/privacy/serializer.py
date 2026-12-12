@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from app.analysis import engine
@@ -35,6 +35,7 @@ PUBLIC_DEVICE_KEYS: frozenset[str] = frozenset(
 
 # 主题只暴露这些键；值与写入时使用同一套校验（禁止任意 CSS/HTML 注入）。
 PUBLIC_THEME_KEYS: tuple[str, ...] = (
+    "mode",
     "accent",
     "accent2",
     "background",
@@ -63,6 +64,74 @@ PII_FORBIDDEN_KEYS: frozenset[str] = frozenset(
     }
 )
 
+
+# ---------------------------------------------------------------- 状态文案规则
+# 所有者 2026-12-12 决定：状态文字可按「某个数值字段满足条件」自定义替换。
+# 只替换展示文案，不改变 activity engine 判出的 `state`（颜色与语义仍由 state 决定）。
+RULE_FIELDS: tuple[str, ...] = (
+    "keyboard_avg_kpm",
+    "keyboard_rate_kpm",
+    "keyboard_last_1m",
+    "cpu_percent",
+    "memory_percent",
+    "battery_percent",
+    "disk_percent",
+    "uptime_seconds",
+)
+
+_COMPARATORS: dict[str, Callable[[float, float], bool]] = {
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+}
+
+
+def _rule_matches(
+    device: engine.DeviceSnapshot, rule: Mapping[str, Any], now: int
+) -> bool:
+    key = rule.get("field")
+    op = rule.get("op")
+    target = rule.get("value")
+    if not isinstance(key, str) or key not in RULE_FIELDS:
+        return False
+    comparator = _COMPARATORS.get(op) if isinstance(op, str) else None
+    if comparator is None or isinstance(target, bool) or not isinstance(target, (int, float)):
+        return False
+    state = device.fields.get(key)
+    # 只有「新鲜」的证据才参与判定：过期值不能用来改文案（docs/07、§6.3）。
+    if state is None or not engine.is_fresh(state, now):
+        return False
+    actual = state.value
+    if isinstance(actual, bool) or not isinstance(actual, (int, float)):
+        return False
+    return comparator(float(actual), float(target))
+
+
+def status_label_for(
+    device: engine.DeviceSnapshot,
+    default_label: str,
+    rules: Mapping[str, Any] | None,
+    now: int,
+) -> str:
+    """按顺序匹配规则，返回首个命中的自定义文案；都不命中时返回默认文案。"""
+    raw = rules or {}
+    if not bool(raw.get("enabled", False)):
+        return default_label
+    items = raw.get("rules")
+    if not isinstance(items, list):
+        return default_label
+    for rule in items:
+        if not isinstance(rule, Mapping):
+            continue
+        text = rule.get("text")
+        if not isinstance(text, str) or not text:
+            continue
+        if _rule_matches(device, rule, now):
+            return text
+    return default_label
 
 def _safe_label(labels: Mapping[str, str], key: str, fallback: str) -> str:
     return labels.get(key, fallback)
@@ -153,7 +222,9 @@ def build_public_device(
     options: Mapping[str, bool],
     now: int,
     thresholds: Mapping[str, int],
+    rules: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    default_label = _safe_label(labels, f"device.{state}", state)
     payload: dict[str, Any] = {
         "id": device.id,
         "display_name": device.display_name,
@@ -163,7 +234,8 @@ def build_public_device(
         "freshness": device_freshness(device, now, thresholds),
         "last_seen_at": device.last_seen_at,
         "state": state,
-        "state_label": _safe_label(labels, f"device.{state}", state),
+        # 文案可被所有者的条件规则替换（只改字，不改 state 的语义与配色）。
+        "state_label": status_label_for(device, default_label, rules, now),
         "fields": build_public_fields(device, definitions, now, thresholds, options),
     }
     # 白名单自检：任何越界键在这里就会暴露（测试也会断言）。
@@ -244,6 +316,7 @@ def build_public_payload(
     theme: Mapping[str, Any] | None = None,
     page: Mapping[str, Any] | None = None,
     ui: Mapping[str, Any] | None = None,
+    rules: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if snapshot.privacy_mode:
         return build_privacy_payload(snapshot, labels, now, theme, page, ui)
@@ -257,6 +330,7 @@ def build_public_payload(
             options,
             now,
             thresholds,
+            rules,
         )
         for device in snapshot.devices
     ]

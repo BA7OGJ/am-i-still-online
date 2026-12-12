@@ -177,12 +177,12 @@ cd linux && pytest && ruff check .
 
 | 位置 | 命令 | 最近结果 |
 |---|---|---|
-| `backend/` | `.venv\Scripts\python -m pytest` | **195 passed** |
+| `backend/` | `.venv\Scripts\python -m pytest` | **219 passed** |
 | `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
-| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **133 passed** / 通过 / 两个入口都产出 |
-| `core/` | `pytest` / `ruff check .` | **110 passed** / 全绿 |
+| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **182 passed** / 通过 / 两个入口都产出 |
+| `core/` | `pytest` / `ruff check .` | **150 passed** / 全绿 |
 | `linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
-| `clients/windows/` | `pytest` / `ruff check .` | **114 passed** / 全绿 |
+| `clients/windows/` | `pytest` / `ruff check .` | **119 passed** / 全绿 |
 
 ---
 

@@ -73,6 +73,8 @@ keyboard:
   active_threshold_per_minute: 50
   # 活跃判定的统计窗口（秒），最小 60。
   active_window_seconds: 60
+  # 平均敲击速度的采样周期（秒，30–600）：每满一个周期结算一次 keyboard_avg_kpm。
+  sample_seconds: 60
   # 以下只对 source 含 http 的本地接收端有效。
   listen_host: 127.0.0.1
   listen_port: 17891

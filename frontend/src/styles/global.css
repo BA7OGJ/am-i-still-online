@@ -1,12 +1,13 @@
-/* 布局与组件样式 —— 极简深色（所有者 2026-12-11 选定方向）。
+/* 布局与组件样式 —— 双色板（浅色蓝粉白 / 深色），色值全部来自 tokens.css。
    原则：无光晕、无渐变光斑；用「平面色 + 1px 描边 + 字重层级」表达结构。
    状态色只做小面积点缀（点、标签文字），不做发光。
 
    两种表面模式共用下面这套规则：
    - 默认（ui.glass=false）：平面色 + 1px 描边，和以前完全一致；
    - 毛玻璃（ui.glass=true）：html.glass 把 --card 换成半透明色并加 backdrop-filter，
-     模糊半径取 --glass-blur（由 lib/ui.ts 写入，≤18px）。
-   背景图 / 主题背景也在这里：固定层只画一次，滚动时不重算（低端机友好）。 */
+     模糊半径取 --glass-blur（由 lib/ui.ts 写入，≤18px）；底色随 mode 变（浅色=白）。
+   背景图 / 主题背景也在这里：固定层只画一次，滚动时不重算（低端机友好）。
+   背景图的蒙层按 mode 取色（浅色白蒙层、深色黑蒙层），由 --bg-overlay-* 控制。 */
 
 * {
   box-sizing: border-box;
@@ -22,6 +23,20 @@ body {
 html {
   background-color: var(--bg-color);
   overflow-x: hidden;
+  /* 主题切换（浅↔深）只过渡颜色，不整页重排；reduced-motion 下全局关闭 */
+  transition: background-color var(--duration) linear;
+}
+
+/* 选中文字：两套色板各有一套，深色下不再出现刺眼的系统蓝底黑字 */
+::selection {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+}
+
+/* 键盘焦点环：鼠标点击不显示，Tab 导航时清晰可见（WCAG 2.4.7） */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 body {
@@ -53,8 +68,9 @@ html::before {
   pointer-events: none;
 }
 
-/* 暗化遮罩：只在所有者配置了背景图时启用，保证任何图片上文字都可读。
-   --bg-overlay 由主题下发（默认半透明深色）。 */
+/* 背景图蒙层：只在所有者配置了背景图时启用，保证任何图片上文字都可读。
+   --bg-overlay 的 alpha 由主题下发（浅色按白色蒙层、深色按暗化，见 lib/theme.ts），
+   --bg-overlay-gradient 是叠加的整屏渐变，mode 不同颜色不同。 */
 html::after {
   content: "";
   position: fixed;
@@ -66,7 +82,7 @@ html::after {
 
 html.has-bg-image::after {
   background-color: var(--bg-overlay);
-  background-image: linear-gradient(180deg, rgba(6, 8, 12, 0.35), rgba(6, 8, 12, 0.6));
+  background-image: var(--bg-overlay-gradient);
 }
 
 /* 极简版不再使用背景光斑；这两个类保留为无副作用占位，
@@ -90,19 +106,24 @@ html.has-bg-image::after {
   border-radius: var(--radius-card);
   padding: 20px 22px;
   box-shadow: var(--shadow);
+  transition:
+    background-color var(--duration) linear,
+    border-color var(--duration) linear;
 }
 
-/* ---------- 毛玻璃模式（ui.glass=true） ---------- */
+/* ---------- 毛玻璃模式（ui.glass=true） ----------
+   底色通道由 tokens.css 按 mode 给：深色 = 近黑半透明，浅色 = 白底半透明。 */
 html.glass {
-  --card: rgba(17, 20, 27, var(--card-alpha, 0.58));
-  --card-2: rgba(13, 15, 18, var(--card-alpha, 0.58));
-  --card-border: rgba(255, 255, 255, 0.1);
-  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --card: rgba(var(--glass-rgb), var(--card-alpha, 0.58));
+  --card-2: rgba(var(--glass-rgb-2), var(--card-alpha, 0.58));
+  --card-border: var(--glass-border);
+  --shadow: var(--glass-shadow);
 }
 
 html.glass .card,
 html.glass .contact,
-html.glass .banner {
+html.glass .banner,
+html.glass .theme-panel {
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
 }
@@ -379,13 +400,13 @@ html.glass .banner {
   color: var(--text-faint);
 }
 .cat.chat {
-  color: #7fc7b2;
+  color: var(--cat-chat);
 }
 .cat.entertainment {
-  color: #d8a97a;
+  color: var(--cat-entertainment);
 }
 .cat.browse {
-  color: #8fb4d9;
+  color: var(--cat-browse);
 }
 
 /* ---------- 计量条 ---------- */
@@ -410,7 +431,8 @@ html.glass .banner {
 .bar > span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  /* 蓝 → 粉：品牌色的第二色只在这个小面积上出现，不喧宾夺主 */
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
   border-radius: 2px;
 }
 
@@ -507,7 +529,7 @@ html.glass .banner {
   margin-top: 6px;
 }
 
-/* ---------- 主题面板 ---------- */
+/* ---------- 主题面板（访客在内置预设间切换） ---------- */
 .theme-toggle,
 .ghost {
   font: inherit;
@@ -519,16 +541,34 @@ html.glass .banner {
   padding: 4px 10px;
   cursor: pointer;
 }
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
 .theme-toggle:hover,
 .ghost:hover {
   color: var(--text);
   border-color: var(--border-strong);
+}
+.theme-toggle .theme-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .theme-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  max-width: 100%;
+  min-width: 0;
 }
 .theme-panel h3 {
   font-size: 12px;
@@ -540,29 +580,68 @@ html.glass .banner {
 .theme-panel .hint {
   font-size: 12px;
   color: var(--text-faint);
+  max-width: 52ch;
 }
 
-.swatches {
+.preset-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
-.swatch {
+.preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
   font: inherit;
   font-size: 12px;
-  padding: 4px 11px;
+  line-height: 1.4;
+  padding: 6px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
 }
-.swatch.on {
+.preset:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.preset.on {
   color: var(--text);
   border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
-.swatch.default {
+.preset.default {
   border-style: dashed;
+}
+.preset-dot {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-2);
+}
+.preset-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.preset-mode {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.preset.on .preset-mode {
+  color: var(--text-dim);
+}
+
+/* 隐私模式的「独立状态页」之后挂主题入口：单独一层，宽度与 standalone 卡片对齐 */
+.theme-dock {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 0 20px calc(24px + var(--safe-bottom));
 }
 
 /* ---------- 页脚（单行、克制、居中） ---------- */
@@ -646,7 +725,7 @@ html.glass .banner {
 .psk-open {
   flex-shrink: 0;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--link);
   text-decoration: none;
 }
 .psk-open:hover {
@@ -780,8 +859,15 @@ html.glass .banner {
     min-height: 40px;
     padding: 0 14px;
   }
-  .swatch {
+  .preset {
     min-height: 40px;
+  }
+  .theme-panel {
+    padding: 12px 14px;
+  }
+  /* 隐私模式下的主题入口在 standalone 卡片之后，单独给一层内边距 */
+  .theme-dock {
+    padding-top: 0;
   }
   .psk-open {
     min-height: 40px;

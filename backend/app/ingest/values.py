@@ -60,6 +60,7 @@ RANGES: dict[str, Range] = {
     "keyboard_last_15m": Range(0, 1_500_000),
     # 键盘活跃速率（次/分）：客户端把累计计数换算成每分钟速率，两位小数。
     "keyboard_rate_kpm": Range(0, 100_000),
+    "keyboard_avg_kpm": Range(0, 100_000),
 }
 
 

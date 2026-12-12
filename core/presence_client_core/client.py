@@ -23,6 +23,9 @@ from .uploader import Clock, SendOutcome, Uploader
 BACKOFF_STEPS = (5, 10, 30, 60, 300)
 FORBIDDEN_PAUSE_SECONDS = 600
 MAX_BACKFILL_DEFAULT = 200
+# 「每分钟平均敲击速度」字段：采集器自己按采样周期结算，并在 ``settled_at`` 属性上
+# 暴露「本次结算时刻」。这里只做记录（本地状态展示用），不改动上报值。
+KEYBOARD_AVG_KEY = "keyboard_avg_kpm"
 
 
 class PresenceClient:
@@ -69,6 +72,9 @@ class PresenceClient:
         self._last_keyboard_counts: KeyboardCounts | None = None
         self._keyboard_started = False
         self._keyboard_start_failed = False
+        # 平均敲击速度的最近一次结算结果与结算时刻（Unix 秒；无来源时为 None）。
+        self._keyboard_avg_kpm: float | None = None
+        self._keyboard_avg_settled_at: int | None = None
 
     # ------------------------------------------------------------------ 采集
     def collect_fields(self, now: int | None = None) -> dict[str, Any]:
@@ -91,6 +97,10 @@ class PresenceClient:
             self._collect_status[collector.module] = result.quality
             if result.quality in ("unavailable", "permission_denied"):
                 fields[collector.key] = None
+                if collector.key == KEYBOARD_AVG_KEY:
+                    # 不可用就成对清空（值 + 结算时刻）：不拿上一次的数字冒充当前速度。
+                    self._keyboard_avg_kpm = None
+                    self._keyboard_avg_settled_at = None
                 if result.reason:
                     self._logger.info("采集器 %s 不可用：%s", collector.module, result.reason)
                 continue
@@ -101,7 +111,19 @@ class PresenceClient:
             if collector.key == "last_user_input_at" and isinstance(payload, int):
                 payload = min(payload, timestamp)
             fields[collector.key] = payload
+            if collector.key == KEYBOARD_AVG_KEY:
+                self._record_keyboard_average(collector, payload)
         return fields
+
+    def _record_keyboard_average(self, collector: Collector, payload: Any) -> None:
+        """记录平均敲击速度与其结算时刻（只影响本地 ``status()``，不改上报值）。
+
+        约定：按采样周期结算的采集器在 ``settled_at`` 属性上暴露结算时刻（Unix 秒）。
+        """
+        numeric = isinstance(payload, (int, float)) and not isinstance(payload, bool)
+        self._keyboard_avg_kpm = float(payload) if numeric else None
+        settled = getattr(collector, "settled_at", None)
+        self._keyboard_avg_settled_at = int(settled) if isinstance(settled, int) else None
 
     # ------------------------------------------------------------------ 入队
     def enqueue_heartbeat(self, now: int) -> QueuedItem:
@@ -270,9 +292,24 @@ class PresenceClient:
             "auth_failed": self._auth_failed,
             "paused_until": self._paused_until or None,
             "drop_invalid": self._queue_dropped_invalid,
-            "keyboard": self._keyboard.stats() if self._keyboard is not None else None,
+            "keyboard": self._keyboard_status(),
             "clock_offset_seconds": self._clock.offset_seconds,
         }
+
+    def _keyboard_status(self) -> dict[str, Any] | None:
+        """键盘子状态：接收端计数 + 平均敲击速度；两个来源都没有时为 None。"""
+        stats: dict[str, Any] | None = (
+            dict(self._keyboard.stats()) if self._keyboard is not None else None
+        )
+        has_average = any(
+            collector.key == KEYBOARD_AVG_KEY for collector in self._collectors
+        )
+        if stats is None and not has_average:
+            return None
+        payload: dict[str, Any] = dict(stats) if stats is not None else {}
+        payload["avg_kpm"] = self._keyboard_avg_kpm
+        payload["avg_settled_at"] = self._keyboard_avg_settled_at
+        return payload
 
     # ------------------------------------------------------------------ 辅助
     def iter_collectors(self) -> Iterable[Collector]:

@@ -14,9 +14,10 @@ import { DisplayDebouncer, debounceConfig } from "./lib/debounce";
 import { applyCustomCss, applyCustomJs } from "./lib/inject";
 import { applyUiSurface, resolveUi } from "./lib/ui";
 import { POLL_INTERVAL_MS, clampPollMs, usePresence } from "./hooks/usePresence";
-import { applyPreset, applyTheme, presetById } from "./lib/theme";
+import { DEFAULT_THEME_MODE, applyPreset, applyTheme, modeOf, presetById } from "./lib/theme";
 
-const THEME_OVERRIDE_KEY = "presence:theme-preset";
+/** 访客预设的本地键：`presence:` 前缀会被隐私模式的 clearLocalCaches() 一并清掉。 */
+const THEME_OVERRIDE_KEY = "presence:theme";
 
 function readThemeOverride(): string | null {
   try {
@@ -37,6 +38,16 @@ function writeThemeOverride(value: string | null): void {
     // 隐私模式下可能禁止写入，忽略。
   }
 }
+
+/** 首屏定调：模块加载时就把 data-theme 写好（早于首次渲染），
+ * 避免浅色页面先按深色令牌画一帧；服务端 mode 到达后由下面的 effect 校正。 */
+function bootThemeMode(): void {
+  if (typeof document === "undefined") return;
+  const saved = presetById(readThemeOverride());
+  document.documentElement.setAttribute("data-theme", saved?.mode ?? DEFAULT_THEME_MODE);
+}
+
+bootThemeMode();
 
 export function App() {
   // 刷新速度由服务端设置驱动：首屏用默认值，拿到 payload 后按 page.poll_seconds 调整。
@@ -75,15 +86,26 @@ export function App() {
   // 外观配置：缺失/旧版后端时给安全默认值；ui 对象不变就不重新解析。
   const ui = useMemo(() => resolveUi(shown?.ui), [shown?.ui]);
 
+  // 主题：先写服务端下发的色板（mode 决定用哪套基础色），再叠访客预设。
+  // 两层都写到 <html> 的内联样式上，所以预设自然覆盖服务端；切换不重排、不闪屏。
   useEffect(() => {
-    applyTheme(shown?.theme ?? payload?.theme);
+    const theme = shown?.theme ?? payload?.theme;
     const preset = presetById(override);
+    const mode = preset?.mode ?? modeOf(theme);
+    applyTheme(theme, undefined, mode);
     if (preset !== null) {
       applyPreset(preset);
     }
     // 毛玻璃 / 背景图覆盖：写在主题之后，保证 ui.background_image 优先。
     applyUiSurface(ui);
   }, [payload, shown, override, ui]);
+
+  // 隐私模式会清掉 `presence:` 前缀的本地缓存（含访客预设），这里同步把选择切回「跟随服务器」。
+  useEffect(() => {
+    if (shown !== null && isPrivacyPayload(shown)) {
+      setOverride(null);
+    }
+  }, [shown]);
 
   // 自定义 CSS/JS：只在公开页应用一次；内容变化才替换，空内容移除。
   useEffect(() => {
@@ -122,7 +144,9 @@ export function App() {
     return (
       <>
         <PrivacyNotice label={shown.presence.label} onRefresh={refresh} />
-        <ThemePanel value={override} onChange={chooseTheme} />
+        <div class="theme-dock">
+          <ThemePanel value={override} onChange={chooseTheme} />
+        </div>
       </>
     );
   }

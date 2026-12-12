@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from dataclasses import fields
+from dataclasses import fields, replace
 from datetime import date, datetime, time
 from pathlib import Path
 
-from presence_client_core.config import ClientConfig
-from presence_client_core.keyboard_counter import KeyboardActivityTracker
+from presence_client_core.config import ClientConfig, QueueConfig
+from presence_client_core.keyboard_counter import KeyboardActivityTracker, MinuteAverage
 
 from presence_win.collectors.keyboard import (
     KeyboardActiveCollector,
+    KeyboardAvgKpmCollector,
     KeyboardRateCollector,
     KeyStatsTotalSource,
     build_keyboard_collectors,
@@ -142,6 +143,19 @@ def _make_sqlite(path: Path, *, buckets: list[tuple[int, int]], marker: str = "S
     finally:
         connection.close()
     return path
+
+
+def _insert_sqlite_bucket(path: Path, bucket: int, total: int) -> None:
+    """往已有库里追加一个分钟桶（模拟 KeyStats 持续累计）。"""
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute(
+            "INSERT INTO minute_buckets VALUES (?, 1, ?, ?, ?)",
+            (bucket, b"SECRET-KEY", total, bucket + 30),
+        )
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def _midnight_epoch(*, days_ago: int = 0) -> int:
@@ -308,6 +322,98 @@ def test_collectors_report_unavailable_for_stale_file(tmp_path: Path) -> None:
     assert result.value is None
 
 
+# ------------------------------------------------- 每分钟平均值（采样周期结算）
+def test_avg_collector_unavailable_when_file_missing(tmp_path: Path) -> None:
+    clock = _Clock(1_000.0)
+    source = KeyStatsTotalSource(tmp_path / "nope.json", clock=clock)
+    collector = KeyboardAvgKpmCollector(
+        MinuteAverage(sample_seconds=60), source, clock=clock
+    )
+    result = collector.collect()
+    assert result.quality == "unavailable"
+    assert result.value is None
+    assert collector.settled_at is None
+
+
+def test_avg_collector_produces_value_from_sqlite_source(tmp_path: Path) -> None:
+    """SQLite 版（v1.0.2）来源下也能结算出平均值。"""
+    clock = _Clock(0.0)
+    path = _make_sqlite(tmp_path / "key-stats.db", buckets=[(_midnight_epoch(), 0)])
+    source = KeyStatsTotalSource(path, clock=clock, today=lambda: TODAY, cache_seconds=0)
+    collector = KeyboardAvgKpmCollector(
+        MinuteAverage(sample_seconds=60), source, clock=clock
+    )
+
+    assert collector.collect().quality == "unavailable"  # 只建立了基线
+
+    _insert_sqlite_bucket(path, _midnight_epoch() + 60, 24)
+    clock.value = 60.0
+    result = collector.collect()
+    assert result.quality == "ok"
+    assert result.value == 24.0
+    assert collector.settled_at == 60
+
+
+def test_avg_collector_settles_once_per_sample_period(tmp_path: Path) -> None:
+    """每满一个采样周期才刷新一次：周期内复述上一次结算结果，结算时刻同步推进。"""
+    clock = _Clock()
+    path = tmp_path / "daily_stats.json"
+    source = KeyStatsTotalSource(path, clock=clock, today=lambda: TODAY, cache_seconds=0)
+    collector = KeyboardAvgKpmCollector(
+        MinuteAverage(sample_seconds=60), source, clock=clock
+    )
+
+    results = []
+    for index, total in enumerate([0, 13, 26, 39, 52]):
+        clock.value = float(index * 15)
+        path.write_bytes(_payload(total))
+        results.append(collector.collect())
+
+    # 15/30/45 秒时周期未满 → 一律不可用（不是 0）。
+    assert [result.quality for result in results[:4]] == ["unavailable"] * 4
+    assert results[-1].quality == "ok"
+    assert results[-1].value == 52.0
+    assert collector.settled_at == 60
+
+    # 周期内（75 秒）：返回上一次结算的结果，结算时刻不动。
+    clock.value = 75.0
+    path.write_bytes(_payload(70))
+    assert collector.collect().value == 52.0
+    assert collector.settled_at == 60
+
+    # 再满一个周期（120 秒）：只统计上次结算之后的增量 18 次。
+    clock.value = 120.0
+    assert collector.collect().value == 18.0
+    assert collector.settled_at == 120
+
+
+def test_client_status_includes_avg_kpm_and_settled_at(
+    tmp_path: Path, client_factory
+) -> None:
+    """status() 的 keyboard 子字典带 avg_kpm / avg_settled_at。"""
+    clock = _Clock()
+    path = tmp_path / "daily_stats.json"
+    source = KeyStatsTotalSource(path, clock=clock, today=lambda: TODAY, cache_seconds=0)
+    config = replace(
+        _config(sample_seconds=60),
+        queue=QueueConfig(path=str(tmp_path / "queue.db")),
+    )
+    collectors = build_keyboard_collectors(config, source=source, clock=clock)
+    client, _transport = client_factory(list(collectors), config=config)
+
+    # 有键盘来源、但还没结算过：两个键都在，值为 null。
+    assert client.status()["keyboard"] == {"avg_kpm": None, "avg_settled_at": None}
+
+    for index, total in enumerate([0, 13, 26, 39, 52]):
+        clock.value = float(index * 15)
+        path.write_bytes(_payload(total))
+        client.collect_fields(now=int(clock.value))
+
+    status = client.status()["keyboard"]
+    assert status["avg_kpm"] == 52.0
+    assert status["avg_settled_at"] == 60
+
+
 # ------------------------------------------------------------------ 工厂函数
 def test_build_requires_both_switches() -> None:
     assert build_keyboard_collectors(_config()) != ()
@@ -329,7 +435,23 @@ def test_build_skips_file_source_for_http_only() -> None:
 def test_build_uses_config_thresholds() -> None:
     config = _config(active_window_seconds=120, active_threshold_per_minute=80)
     built = build_keyboard_collectors(config)
-    assert [collector.key for collector in built] == ["keyboard_active", "keyboard_rate_kpm"]
+    assert [collector.key for collector in built] == [
+        "keyboard_active",
+        "keyboard_rate_kpm",
+        "keyboard_avg_kpm",
+    ]
     tracker = built[0]._tracker  # noqa: SLF001 - 测试内部一致性
     assert tracker.window_seconds == 120
     assert tracker.threshold_per_minute == 80
+    # 平均值的采样周期来自 keyboard.sample_seconds（不配就是 60）。
+    assert built[2]._average.sample_seconds == 60  # noqa: SLF001
+
+
+def test_build_includes_avg_collector_with_one_minute_interval() -> None:
+    built = build_keyboard_collectors(_config(sample_seconds=120))
+    assert [collector.module for collector in built] == ["keyboard"] * 3
+    # 平均值每满一个采样周期才变一次：采集间隔固定 60 秒（与服务端 min_interval 一致）。
+    assert [collector.interval_seconds for collector in built] == [15, 15, 60]
+    average = built[2]
+    assert isinstance(average, KeyboardAvgKpmCollector)
+    assert average._average.sample_seconds == 120  # noqa: SLF001

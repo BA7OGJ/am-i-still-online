@@ -194,16 +194,90 @@ def _validate_nested_setting(
     return merged
 
 
+# 状态文案规则：字段白名单与比较符必须与服务端判定逻辑（privacy/serializer.py）一致。
+_RULE_FIELDS = frozenset(
+    {
+        "keyboard_avg_kpm",
+        "keyboard_rate_kpm",
+        "keyboard_last_1m",
+        "cpu_percent",
+        "memory_percent",
+        "battery_percent",
+        "disk_percent",
+        "uptime_seconds",
+    }
+)
+_RULE_OPS = frozenset({">", ">=", "<", "<=", "==", "!="})
+_RULE_TONES = frozenset({"ok", "warn", "busy", "none"})
+_RULE_KEYS = frozenset({"field", "op", "value", "text", "tone"})
+MAX_STATUS_RULES = 10
+
+
+def _validate_status_rules(value: dict[str, Any]) -> dict[str, Any]:
+    """校验「条件 → 文案」规则组：有序、首个命中生效、最多 10 条。"""
+    unknown = set(value) - {"enabled", "rules"}
+    if unknown:
+        raise unprocessable("status_rules 含未允许的键")
+    enabled = value.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise unprocessable("status_rules.enabled 必须是布尔值")
+    rules = value.get("rules", [])
+    if not isinstance(rules, list):
+        raise unprocessable("status_rules.rules 必须是数组")
+    if len(rules) > MAX_STATUS_RULES:
+        raise unprocessable(f"状态规则最多 {MAX_STATUS_RULES} 条")
+    cleaned: list[dict[str, Any]] = []
+    for index, item in enumerate(rules, start=1):
+        if not isinstance(item, dict):
+            raise unprocessable(f"第 {index} 条规则必须是对象")
+        extra = set(item) - _RULE_KEYS
+        if extra:
+            raise unprocessable(f"第 {index} 条规则含未允许的键")
+        field_name = item.get("field")
+        if field_name not in _RULE_FIELDS:
+            raise unprocessable(f"第 {index} 条规则的字段不在允许列表内")
+        op = item.get("op")
+        if op not in _RULE_OPS:
+            raise unprocessable(f"第 {index} 条规则的条件非法")
+        number = item.get("value")
+        if isinstance(number, bool) or not isinstance(number, (int, float)):
+            raise unprocessable(f"第 {index} 条规则的阈值必须是数字")
+        if not 0 <= float(number) <= 10_000_000:
+            raise unprocessable(f"第 {index} 条规则的阈值超出范围")
+        text = item.get("text")
+        if not isinstance(text, str):
+            raise unprocessable(f"第 {index} 条规则的文案必须是字符串")
+        cleaned_text = _clean_text(text, limit=40)
+        if not cleaned_text:
+            raise unprocessable(f"第 {index} 条规则的文案不能为空")
+        tone = item.get("tone", "none")
+        if tone not in _RULE_TONES:
+            raise unprocessable(f"第 {index} 条规则的色调非法")
+        cleaned.append(
+            {
+                "field": str(field_name),
+                "op": str(op),
+                "value": float(number),
+                "text": cleaned_text,
+                "tone": str(tone),
+            }
+        )
+    return {"enabled": enabled, "rules": cleaned}
+
+
 def _validate_setting(key: str, value: Any) -> dict[str, Any]:
     """严格校验热更新设置：不允许注入任意 HTML、也不允许塞入未知字段。
 
-    例外：`ui.custom_css` / `ui.custom_js` 是所有者**有意**注入到公开页的样式与脚本，
+    例外 1：`ui.custom_css` / `ui.custom_js` 是所有者**有意**注入到公开页的样式与脚本，
     按约定原样保存（有长度上限），文档里明确警告不能放任何密钥。
+    例外 2：`status_rules` 是「条件 → 文案」的有序规则列表，单独校验。
     """
     if key not in DEFAULT_SETTINGS:
         raise not_found("未知设置项")
     if not isinstance(value, dict):
         raise unprocessable("设置值必须是对象")
+    if key == "status_rules":
+        return _validate_status_rules(value)
     defaults = DEFAULT_SETTINGS[key]
     unknown = set(value) - set(defaults)
     if unknown:
@@ -260,6 +334,9 @@ def _validate_setting(key: str, value: Any) -> dict[str, Any]:
             raise unprocessable("public_page.debounce_threshold_percent 必须在 0–50 之间")
 
     if key == "theme":
+        mode = cleaned.get("mode")
+        if mode is not None and mode not in {"light", "dark"}:
+            raise unprocessable("theme.mode 只能是 light 或 dark")
         accent = cleaned.get("accent")
         if accent is not None and not _HEX_COLOR.match(accent):
             raise unprocessable("theme.accent 必须是十六进制颜色")

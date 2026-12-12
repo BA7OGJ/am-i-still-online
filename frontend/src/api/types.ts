@@ -21,6 +21,9 @@ export type ContactTone = "ok" | "warn" | "busy" | "none";
 
 export type BackgroundKind = "gradient" | "color" | "image" | "none";
 
+/** 主题模式：决定用哪套基础色板（浅色蓝粉白 / 深色）。 */
+export type ThemeMode = "light" | "dark";
+
 export interface Foreground {
   category: string;
   display_name?: string;
@@ -73,6 +76,8 @@ export interface TimelineEvent {
 }
 
 export interface PublicTheme {
+  /** 基础色板；缺省按浅色处理。 */
+  mode?: ThemeMode;
   accent?: string;
   accent2?: string;
   background?: BackgroundKind;

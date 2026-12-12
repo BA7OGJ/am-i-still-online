@@ -222,6 +222,30 @@ def test_keyboard_active_window_minimum_is_one_minute() -> None:
     ok = {**BASE, "keyboard": {"active_window_seconds": 60}}
     assert ClientConfig.from_mapping(ok).keyboard.active_window_seconds == 60
 
+
+def test_keyboard_sample_seconds_defaults_to_one_minute() -> None:
+    """不配就是 60：平均敲击速度默认每分钟结算一次。"""
+    assert ClientConfig.from_mapping(BASE).keyboard.sample_seconds == 60
+    assert KeyboardConfig().sample_seconds == 60
+
+
+def test_keyboard_sample_seconds_range() -> None:
+    """范围 30–600：29 与 601 报错，30 与 600 通过。"""
+    for bad in (29, 601):
+        raw = {**BASE, "keyboard": {"sample_seconds": bad}}
+        with pytest.raises(ConfigError):
+            ClientConfig.from_mapping(raw)
+    for good in (30, 600):
+        raw = {**BASE, "keyboard": {"sample_seconds": good}}
+        assert ClientConfig.from_mapping(raw).keyboard.sample_seconds == good
+
+
+@pytest.mark.parametrize("bad", [0, -60, 60.5, True, "60"])
+def test_keyboard_sample_seconds_must_be_positive_int(bad: object) -> None:
+    raw = {**BASE, "keyboard": {"sample_seconds": bad}}
+    with pytest.raises(ConfigError):
+        ClientConfig.from_mapping(raw)
+
 def test_private_http_requires_explicit_opt_in(tmp_path: Path) -> None:
     """内网明文默认拒绝；显式开关后才放行，且只放行私有网段。"""
     base = {

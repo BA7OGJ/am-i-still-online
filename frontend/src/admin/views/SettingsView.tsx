@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 
 import type { AdminApi, SettingsMap } from "../api";
-import { charLength, isHttpUrl } from "../validation";
+import { THEME_MODES, readTheme, toThemePayload } from "../theme";
+import { charLength, isHttpUrl, toColorInputValue } from "../validation";
 
 interface Props {
   api: AdminApi;
@@ -230,23 +231,44 @@ function ThemeCard({
   onSave: (next: Group) => void;
 }) {
   const [draft, setDraft] = useState({
-    accent: str(value["accent"], "#6ea8fe"),
-    accent2: str(value["accent2"], "#8b8cf0"),
+    mode: readTheme(value).mode,
+    accent: str(value["accent"], "#4f7cf7"),
+    accent2: str(value["accent2"], "#f48fb1"),
     background: str(value["background"], "gradient"),
     background_value: str(value["background_value"]),
-    overlay: num(value["overlay"], 0.55),
-    card_opacity: num(value["card_opacity"], 1),
+    overlay: num(value["overlay"], 0.08),
+    card_opacity: num(value["card_opacity"], 0.92),
   });
   return (
     <section class="adm-card">
       <h2>主题（下发给公开页）</h2>
+      <div class="adm-row">
+        <span class="adm-hint">模式</span>
+        {THEME_MODES.map((mode) => (
+          <label class="adm-check" key={mode.value}>
+            <input
+              type="radio"
+              name="adm-settings-theme-mode"
+              value={mode.value}
+              checked={draft.mode === mode.value}
+              onChange={() => {
+                setDraft({ ...draft, mode: mode.value });
+              }}
+            />
+            <span>
+              {mode.label} <em class="adm-hint">({mode.value})</em>
+            </span>
+          </label>
+        ))}
+      </div>
       <div class="adm-form">
         <label>
           强调色
           <input
             class="adm-input"
             type="color"
-            value={draft.accent}
+            aria-label="主题强调色"
+            value={toColorInputValue(draft.accent)}
             onInput={(e) => {
               setDraft({ ...draft, accent: (e.currentTarget as HTMLInputElement).value });
             }}
@@ -257,7 +279,8 @@ function ThemeCard({
           <input
             class="adm-input"
             type="color"
-            value={draft.accent2}
+            aria-label="主题次强调色"
+            value={toColorInputValue(draft.accent2, "#f48fb1")}
             onInput={(e) => {
               setDraft({ ...draft, accent2: (e.currentTarget as HTMLInputElement).value });
             }}
@@ -320,11 +343,23 @@ function ThemeCard({
         </label>
       </div>
       <p class="adm-hint">
-        当前公开页是极简深色，会用强调色画进度条与描边；渐变/遮罩在极简主题下基本不生效
-        （背景图为 `none`）。
+        默认是「蓝粉白」浅色主题；深色用于深夜。强调色画进度条与描边，渐变/遮罩的可见度随背景类型变化。
+        这七个键（含 mode）整组提交，漏掉任何一个都会被服务端整组覆盖。
       </p>
       <div class="adm-row adm-row-end">
-        <button class="adm-btn" disabled={busy} onClick={() => onSave({ ...draft })}>
+        <button
+          class="adm-btn"
+          disabled={busy}
+          onClick={() => {
+            onSave(
+              toThemePayload({
+                ...draft,
+                overlay: String(draft.overlay),
+                card_opacity: String(draft.card_opacity),
+              }),
+            );
+          }}
+        >
           保存主题
         </button>
       </div>

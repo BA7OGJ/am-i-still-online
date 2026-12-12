@@ -3,7 +3,8 @@
  *
  * 覆盖五组：
  * - `profile`：昵称 / 头像文字 / 签名；
- * - `theme`：主色、辅色、背景类型与取值、遮罩、卡片不透明度；
+ * - `theme`：模式（浅色 / 深色）、强调色与次强调色、背景类型与取值、遮罩、卡片不透明度；
+ *   **整组**走 `PUT /admin/settings/theme`，不和 `ui` 混在一个 body 里；
  * - `public_options`：公开页展示开关（应用名、窗口标题、时间轴、键盘等级）；
  * - `public_page`：刷新速度与数据去抖；
  * - `ui`：毛玻璃、背景图、页脚、自定义 CSS/JS、PSK 展示位、访客 IP 卡。
@@ -14,7 +15,22 @@
 import { useEffect, useState } from "preact/hooks";
 
 import type { AdminApi, SettingsMap } from "../api";
-import { CODE_LIMIT, FOOTER_LIMIT, charLength, isHttpUrl } from "../validation";
+import {
+  THEME_BACKGROUND_KINDS,
+  THEME_MODES,
+  THEME_PRESETS,
+  type ThemeDraft,
+  readTheme,
+  toThemePayload,
+} from "../theme";
+import {
+  CODE_LIMIT,
+  FOOTER_LIMIT,
+  charLength,
+  isHexColor,
+  isHttpUrl,
+  toColorInputValue,
+} from "../validation";
 
 interface Props {
   api: AdminApi;
@@ -35,15 +51,6 @@ const PROFILE_FIELDS: FieldSpec[] = [
   { key: "nickname", label: "昵称", kind: "text" },
   { key: "avatar_text", label: "头像文字", hint: "1–2 个字符", kind: "text" },
   { key: "bio", label: "签名", kind: "textarea" },
-];
-
-const THEME_FIELDS: FieldSpec[] = [
-  { key: "accent", label: "主色", kind: "color" },
-  { key: "accent2", label: "辅色", kind: "color" },
-  { key: "background", label: "背景类型", hint: "gradient / color / image / none", kind: "text" },
-  { key: "background_value", label: "背景取值", hint: "gradient() 或颜色值", kind: "text" },
-  { key: "overlay", label: "遮罩浓度", kind: "number", min: 0, max: 1, step: 0.05 },
-  { key: "card_opacity", label: "卡片不透明度", kind: "number", min: 0, max: 1, step: 0.02 },
 ];
 
 const PAGE_FIELDS: FieldSpec[] = [
@@ -304,8 +311,8 @@ export function InterfaceView({ api, onChanged }: Props) {
     );
   };
 
-  const accent = str(theme["accent"], "#7c9cff");
-  const accent2 = str(theme["accent2"], "#a78bfa");
+  const accent = str(theme["accent"], "#4f7cf7");
+  const accent2 = str(theme["accent2"], "#f48fb1");
 
   return (
     <div class="adm-stack">
@@ -324,7 +331,11 @@ export function InterfaceView({ api, onChanged }: Props) {
             {PROFILE_FIELDS.map((spec) => renderField(spec, profile, "profile"))}
 
             <h3>配色</h3>
-            {THEME_FIELDS.map((spec) => renderField(spec, theme, "theme"))}
+            <ThemeCard
+              value={theme}
+              busy={busy === "theme"}
+              onSave={(next) => saveGroup("theme", next)}
+            />
 
             <h3>公开内容开关</h3>
             {OPTION_FIELDS.map((spec) => renderField(spec, options, "public_options"))}
@@ -741,5 +752,263 @@ function UiCard({
         </button>
       </div>
     </section>
+  );
+}
+
+/**
+ * 主题卡：模式 + 强调色 + 次强调色 + 背景/遮罩，草稿式编辑，点「保存主题」才整组提交。
+ *
+ * 与 `ui` 严格分开：这里唯一调用的就是 `onSave` → `saveGroup("theme", …)`，
+ * payload 恰好是 `mode/accent/accent2/background/background_value/overlay/card_opacity` 七个键。
+ */
+function ThemeCard({
+  value,
+  busy,
+  onSave,
+}: {
+  value: Record<string, unknown>;
+  busy: boolean;
+  onSave: (next: Record<string, unknown>) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<ThemeDraft>(() => readTheme(value));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [filledPreset, setFilledPreset] = useState<string | null>(null);
+
+  const patch = (part: Partial<ThemeDraft>) => {
+    setErrors({});
+    setFilledPreset(null);
+    setDraft((previous) => ({ ...previous, ...part }));
+  };
+
+  /** 预设只填表单，不保存；用户满意再点「保存主题」。 */
+  const applyPreset = (preset: (typeof THEME_PRESETS)[number]) => {
+    setErrors({});
+    setDraft((previous) => ({
+      ...previous,
+      mode: preset.mode,
+      accent: preset.accent,
+      accent2: preset.accent2,
+    }));
+    setFilledPreset(preset.label);
+  };
+
+  const numberInRange = (raw: string, min: number, max: number): boolean => {
+    const text = raw.trim();
+    if (text === "") return false;
+    const parsed = Number(text);
+    return Number.isFinite(parsed) && parsed >= min && parsed <= max;
+  };
+
+  const save = async () => {
+    const next: Record<string, string> = {};
+    if (!isHexColor(draft.accent)) {
+      next["accent"] = "强调色必须是十六进制颜色（如 #4f7cf7）";
+    }
+    if (!isHexColor(draft.accent2)) {
+      next["accent2"] = "次强调色必须是十六进制颜色（如 #f48fb1）";
+    }
+    if (!THEME_BACKGROUND_KINDS.includes(draft.background.trim())) {
+      next["background"] = `背景类型只能是 ${THEME_BACKGROUND_KINDS.join(" / ")}`;
+    }
+    if (!numberInRange(draft.overlay, 0, 1)) {
+      next["overlay"] = "遮罩浓度必须在 0–1 之间";
+    }
+    if (!numberInRange(draft.card_opacity, 0, 1)) {
+      next["card_opacity"] = "卡片不透明度必须在 0–1 之间";
+    }
+    setErrors(next);
+    setFilledPreset(null);
+    if (Object.keys(next).length > 0) return;
+    await onSave(toThemePayload(draft));
+  };
+
+  return (
+    <div class="adm-stack">
+      <div class="adm-row">
+        <span class="adm-hint">快捷预设</span>
+        {THEME_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            class="adm-btn adm-btn-ghost adm-btn-sm"
+            disabled={busy}
+            onClick={() => {
+              applyPreset(preset);
+            }}
+          >
+            {preset.label}
+          </button>
+        ))}
+        {filledPreset !== null ? (
+          <span class="adm-hint">{`已填入「${filledPreset}」，点「保存主题」生效`}</span>
+        ) : null}
+      </div>
+
+      <div class="adm-row">
+        <span class="adm-hint">模式</span>
+        {THEME_MODES.map((mode) => (
+          <label class="adm-check" key={mode.value}>
+            <input
+              type="radio"
+              name="adm-theme-mode"
+              value={mode.value}
+              checked={draft.mode === mode.value}
+              disabled={busy}
+              onChange={() => {
+                patch({ mode: mode.value });
+              }}
+            />
+            <span>
+              {mode.label} <em class="adm-hint">({mode.value})</em>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <div class="adm-form">
+        <div class="adm-color-field">
+          <span>强调色</span>
+          <div class="adm-row">
+            <input
+              type="color"
+              aria-label="强调色"
+              value={toColorInputValue(draft.accent)}
+              disabled={busy}
+              onInput={(event) => {
+                patch({ accent: (event.currentTarget as HTMLInputElement).value });
+              }}
+            />
+            <input
+              class="adm-input adm-grow"
+              aria-label="强调色色值"
+              placeholder="#4f7cf7"
+              value={draft.accent}
+              disabled={busy}
+              onInput={(event) => {
+                patch({ accent: (event.currentTarget as HTMLInputElement).value });
+              }}
+            />
+          </div>
+          {errors["accent"] !== undefined ? (
+            <span class="adm-error">{errors["accent"]}</span>
+          ) : null}
+        </div>
+
+        <div class="adm-color-field">
+          <span>次强调色</span>
+          <div class="adm-row">
+            <input
+              type="color"
+              aria-label="次强调色"
+              value={toColorInputValue(draft.accent2, "#f48fb1")}
+              disabled={busy}
+              onInput={(event) => {
+                patch({ accent2: (event.currentTarget as HTMLInputElement).value });
+              }}
+            />
+            <input
+              class="adm-input adm-grow"
+              aria-label="次强调色色值"
+              placeholder="#f48fb1"
+              value={draft.accent2}
+              disabled={busy}
+              onInput={(event) => {
+                patch({ accent2: (event.currentTarget as HTMLInputElement).value });
+              }}
+            />
+          </div>
+          {errors["accent2"] !== undefined ? (
+            <span class="adm-error">{errors["accent2"]}</span>
+          ) : null}
+        </div>
+
+        <label>
+          背景类型
+          <select
+            class="adm-input"
+            aria-label="背景类型"
+            value={draft.background}
+            disabled={busy}
+            onChange={(event) => {
+              patch({ background: (event.currentTarget as HTMLSelectElement).value });
+            }}
+          >
+            {THEME_BACKGROUND_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind}
+              </option>
+            ))}
+          </select>
+          {errors["background"] !== undefined ? (
+            <span class="adm-error">{errors["background"]}</span>
+          ) : null}
+        </label>
+
+        <label>
+          背景取值
+          <input
+            class="adm-input"
+            aria-label="背景取值"
+            placeholder="gradient() / 颜色 / http(s) 图片"
+            value={draft.background_value}
+            disabled={busy}
+            onInput={(event) => {
+              patch({ background_value: (event.currentTarget as HTMLInputElement).value });
+            }}
+          />
+        </label>
+
+        <label>
+          遮罩浓度（0–1）
+          <input
+            class="adm-input"
+            type="number"
+            aria-label="遮罩浓度"
+            min={0}
+            max={1}
+            step={0.02}
+            value={draft.overlay}
+            disabled={busy}
+            onInput={(event) => {
+              patch({ overlay: (event.currentTarget as HTMLInputElement).value });
+            }}
+          />
+          {errors["overlay"] !== undefined ? (
+            <span class="adm-error">{errors["overlay"]}</span>
+          ) : null}
+        </label>
+
+        <label>
+          卡片不透明度（0–1）
+          <input
+            class="adm-input"
+            type="number"
+            aria-label="卡片不透明度"
+            min={0}
+            max={1}
+            step={0.02}
+            value={draft.card_opacity}
+            disabled={busy}
+            onInput={(event) => {
+              patch({ card_opacity: (event.currentTarget as HTMLInputElement).value });
+            }}
+          />
+          {errors["card_opacity"] !== undefined ? (
+            <span class="adm-error">{errors["card_opacity"]}</span>
+          ) : null}
+        </label>
+      </div>
+
+      <div class="adm-row adm-row-end">
+        <button
+          class="adm-btn"
+          disabled={busy}
+          onClick={() => {
+            void save();
+          }}
+        >
+          保存主题
+        </button>
+      </div>
+    </div>
   );
 }

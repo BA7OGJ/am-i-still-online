@@ -35,6 +35,21 @@ class ExplodingCollector:
         raise RuntimeError("boom")
 
 
+class FakeAverageCollector:
+    """按采样周期结算的采集器：``settled_at`` 暴露结算时刻（与真实实现同约定）。"""
+
+    key = "keyboard_avg_kpm"
+    module = "keyboard"
+    interval_seconds = 60
+
+    def __init__(self, result: CollectResult, *, settled_at: int | None = None) -> None:
+        self.result = result
+        self.settled_at = settled_at
+
+    def collect(self) -> CollectResult:
+        return self.result
+
+
 class FakeTransport:
     def __init__(self, statuses: list[int] | None = None) -> None:
         self.statuses = statuses or [201]
@@ -344,3 +359,44 @@ def test_status_never_contains_token(tmp_path: Path) -> None:
     status = client.status()
     assert "pst_test" not in str(status)
     assert "token" not in str(status).lower()
+
+
+def test_status_reports_keyboard_average_and_settle_time(tmp_path: Path) -> None:
+    """平均敲击速度进入 status()：值 + 结算时刻；不可用时成对归零。"""
+    config = _config(tmp_path, keyboard=True)
+    average = FakeAverageCollector(CollectResult.ok(52.0), settled_at=NOW)
+    client = PresenceClient(
+        config,
+        [average],
+        "pst_test",
+        queue=UploadQueue(config.queue.path, config.queue.max_items),
+        clock=Clock(),
+        uploader=Uploader(
+            config.server, "pst_test", transport=FakeTransport([201]), clock=Clock()
+        ),
+        logger=logging.getLogger("presence.test"),
+    )
+
+    fields = client.collect_fields(NOW)
+    assert fields["keyboard_avg_kpm"] == 52.0
+    status = client.status()["keyboard"]
+    assert status["avg_kpm"] == 52.0
+    assert status["avg_settled_at"] == NOW
+
+    # 采样周期未跑满/来源不可用：不能拿上一次的数字冒充当前速度。
+    average.result = CollectResult.unavailable("采样周期未满")
+    fields = client.collect_fields(NOW + 15)
+    assert fields["keyboard_avg_kpm"] is None
+    status = client.status()["keyboard"]
+    assert status["avg_kpm"] is None
+    assert status["avg_settled_at"] is None
+
+
+def test_status_keyboard_is_null_without_any_keyboard_source(tmp_path: Path) -> None:
+    from presence_client_core.models import CollectResult
+
+    client = _client(
+        tmp_path, FakeTransport([201]), [CollectResult.ok(1.0), CollectResult.ok(None)]
+    )
+    assert client.status()["keyboard"] is None
+

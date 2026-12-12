@@ -17,6 +17,8 @@ from typing import Any
 
 import yaml
 
+from .keyboard_counter import MAX_SAMPLE_SECONDS, MIN_SAMPLE_SECONDS
+
 CATEGORIES: tuple[str, ...] = ("work", "chat", "entertainment", "browse", "other")
 MODULE_KEYS: tuple[str, ...] = (
     "cpu",
@@ -73,6 +75,8 @@ _KEYBOARD_KEYS = {
     "source_path",
     "active_threshold_per_minute",
     "active_window_seconds",
+    # 「平均敲击速度」的采样周期（秒）：每满一个周期才结算一次。
+    "sample_seconds",
     "listen_host",
     "listen_port",
     "local_key",
@@ -209,6 +213,9 @@ class KeyboardConfig:
     - ``http``：外部软件 POST 到本机回环接收端（原有方式）；
     - ``keystats``：只读 KeyStats 的当日累计计数文件（轮询差值）；
     - ``both``：两者都开（任一路径有数据即可）。
+
+    ``sample_seconds`` 是「平均敲击速度」的采样周期：每满一个周期才结算一次，
+    周期内重复采集返回上一次结算的结果（默认 60 秒，范围 30–600）。
     """
 
     enabled: bool = False
@@ -216,6 +223,7 @@ class KeyboardConfig:
     source_path: str | None = None
     active_threshold_per_minute: int = 50
     active_window_seconds: int = 60
+    sample_seconds: int = 60
     listen_host: str = "127.0.0.1"
     listen_port: int = 17891
     local_key: str | None = None
@@ -334,6 +342,15 @@ class ClientConfig:
             raise ConfigError(
                 f"keyboard.active_window_seconds 不能小于 {MIN_ACTIVE_WINDOW_SECONDS}"
             )
+        sample_seconds = _positive_int(
+            keyboard_raw.get("sample_seconds", 60),
+            "keyboard.sample_seconds",
+            maximum=MAX_SAMPLE_SECONDS,
+        )
+        if sample_seconds < MIN_SAMPLE_SECONDS:
+            raise ConfigError(
+                f"keyboard.sample_seconds 不能小于 {MIN_SAMPLE_SECONDS}"
+            )
         keyboard = KeyboardConfig(
             enabled=_bool(keyboard_raw.get("enabled", False), "keyboard.enabled"),
             source=str(source),
@@ -344,6 +361,7 @@ class ClientConfig:
                 maximum=100_000,
             ),
             active_window_seconds=active_window,
+            sample_seconds=sample_seconds,
             listen_host="127.0.0.1",
             listen_port=_positive_int(
                 keyboard_raw.get("listen_port", 17891), "keyboard.listen_port", maximum=65535

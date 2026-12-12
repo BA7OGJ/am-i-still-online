@@ -1,5 +1,6 @@
 /** 合成测试数据（不使用任何真实设备数据）。 */
 
+import type { StatusRules } from "../src/admin/api";
 import type { PublicPayload, PublicPresence, UiSettings, WhoamiPayload } from "../src/api/types";
 
 const NOW = 1_700_000_000;
@@ -95,7 +96,16 @@ export function makePresence(overrides: Partial<PublicPresence> = {}): PublicPre
       },
     ],
     timeline: null,
-    theme: { accent: "#7c9cff", background: "gradient" },
+    // 与服务端新的默认值一致：浅色蓝粉白（mode 决定基础色板）
+    theme: {
+      mode: "light",
+      accent: "#4f7cf7",
+      accent2: "#f48fb1",
+      background: "gradient",
+      background_value: "linear-gradient(160deg, #f7faff 0%, #fdf3f8 55%, #eef3ff 100%)",
+      overlay: 0.08,
+      card_opacity: 0.92,
+    },
     updated_at: NOW,
   };
   return { ...base, ...overrides };
@@ -124,6 +134,13 @@ export function makeLinuxLaptop(): PublicPresence["devices"][number] {
   };
 }
 
+/** 单台设备：用于覆盖 state_label 等由所有者自定义的文案。 */
+export function makeDevice(
+  overrides: Partial<PublicPresence["devices"][number]> = {},
+): PublicPresence["devices"][number] {
+  return { ...makeLinuxLaptop(), ...overrides };
+}
+
 export const PRIVACY_PAYLOAD: PublicPayload = {
   privacy_mode: true,
   presence: {
@@ -136,6 +153,19 @@ export const PRIVACY_PAYLOAD: PublicPayload = {
   },
   devices: [],
   timeline: null,
-  theme: { accent: "#7c9cff" },
+  theme: { mode: "light", accent: "#4f7cf7" },
   updated_at: NOW,
 };
+
+/** 管理端 `status_rules` 的合成设置：与后端 seed 一致的两条默认规则。 */
+export function makeStatusRules(overrides: Partial<StatusRules> = {}): StatusRules {
+  const base: StatusRules = {
+    enabled: true,
+    rules: [
+      { field: "keyboard_avg_kpm", op: ">=", value: 120, text: "奋笔疾书", tone: "ok" },
+      { field: "keyboard_avg_kpm", op: "<", value: 10, text: "干不动一点", tone: "warn" },
+    ],
+  };
+  const rules = (overrides.rules ?? base.rules).map((rule) => ({ ...rule }));
+  return { ...base, ...overrides, rules };
+}

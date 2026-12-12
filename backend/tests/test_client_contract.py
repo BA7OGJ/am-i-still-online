@@ -299,11 +299,11 @@ def test_null_is_unavailable_for_every_platform(client: TestClient, db: Session)
 
 
 def test_registry_is_exactly_the_builtin_seed(client: TestClient) -> None:
-    """`GET /admin/fields` 暴露的键必须与 `seed.BUILTIN_FIELDS` 一致（当前 21 个）。"""
+    """`GET /admin/fields` 暴露的键必须与 `seed.BUILTIN_FIELDS` 一致（当前 22 个）。"""
     from app.db.seed import BUILTIN_FIELDS
 
     expected = {row[0] for row in BUILTIN_FIELDS}
-    assert len(expected) == 21, "字段表数量变化时必须同步 docs/05 §7 与 docs/clients/README.md"
+    assert len(expected) == 22, "字段表数量变化时必须同步 docs/05 §7 与 docs/clients/README.md"
 
     fields = client.get("/api/v1/admin/fields", headers=ADMIN_HEADERS).json()["fields"]
     actual = {item["key"] for item in fields}
