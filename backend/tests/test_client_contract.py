@@ -210,3 +210,113 @@ def test_all_clients_need_auth_headers(client: TestClient) -> None:
         client.post(url, json=body, headers=device_headers(device)).status_code
         == 200
     )
+
+
+# ---------------------------------------------------------------- 三端逐项对齐
+
+
+def test_all_three_platforms_require_the_same_replay_headers(client: TestClient) -> None:
+    """Windows / Linux / Android 都缺一不可：Token、X-Timestamp、X-Nonce。"""
+    devices = _three_devices(client)
+    payloads = {
+        "windows": WINDOWS_FIELDS,
+        "linux": LINUX_FIELDS,
+        "android": ANDROID_FIELDS,
+    }
+
+    for platform, fields in payloads.items():
+        device = devices[platform]
+        url = f"/api/v1/devices/{device.id}/fields"
+        body = {"seq": 21, "fields": fields}
+
+        # 完全不带鉴权头。
+        assert client.post(url, json=body).status_code == 401, platform
+
+        # 只带 Bearer：仍缺 X-Timestamp / X-Nonce。
+        assert (
+            client.post(
+                url, json=body, headers={"Authorization": f"Bearer {device.token}"}
+            ).status_code
+            == 401
+        ), platform
+
+        # 补齐时间戳与有效 nonce 后，三端都走同一份 schema。
+        response = client.post(url, json=body, headers=device_headers(device))
+        assert response.status_code == 201, (platform, response.text)
+        assert response.json()["rejected_fields"] == [], (platform, response.text)
+
+
+def test_seq_is_idempotent_for_every_platform(client: TestClient) -> None:
+    """同一设备的 seq 幂等不因平台而变：重复 fields / 跨通道复用都返回 409。"""
+    devices = _three_devices(client)
+
+    for platform, device in devices.items():
+        response = post_fields(client, device, {"uptime_seconds": 100}, seq=30)
+        assert response.status_code == 201, (platform, response.text)
+
+        duplicate = post_fields(client, device, {"uptime_seconds": 101}, seq=30)
+        assert duplicate.status_code == 409, (platform, duplicate.text)
+        assert duplicate.json()["error"]["code"] == "duplicate_seq"
+
+        # fields 与 heartbeat 共享 seq 空间：同一 seq 在另一条通道也不能重复使用。
+        heartbeat = client.post(
+            f"/api/v1/devices/{device.id}/heartbeat",
+            json={"seq": 30, "client_version": "test"},
+            headers=device_headers(device),
+        )
+        assert heartbeat.status_code == 409, (platform, heartbeat.text)
+
+
+def test_null_is_unavailable_for_every_platform(client: TestClient, db: Session) -> None:
+    """三端上报 `null` 都落成 unavailable：不伪造、不回填、不进公开页。"""
+    devices = _three_devices(client)
+    null_field = {
+        "windows": "cpu_percent",
+        "linux": "power_mode",
+        "android": "battery_percent",
+    }
+
+    for platform, device in devices.items():
+        key = null_field[platform]
+        response = post_fields(client, device, {key: None}, seq=40)
+        assert response.status_code == 201, (platform, response.text)
+
+        db.expire_all()
+        row = db.scalars(
+            select(DeviceField).where(
+                DeviceField.device_id == device.id, DeviceField.field_key == key
+            )
+        ).one()
+        assert row.quality == "unavailable", platform
+        assert row.value_text is None, platform
+        assert row.value_num is None, platform
+
+        cards = {
+            card["id"]: card
+            for card in client.get("/api/v1/public/presence").json()["devices"]
+        }
+        assert key not in cards[device.id]["fields"], platform
+
+
+def test_registry_is_exactly_the_builtin_seed(client: TestClient) -> None:
+    """`GET /admin/fields` 暴露的键必须与 `seed.BUILTIN_FIELDS` 一致（当前 21 个）。"""
+    from app.db.seed import BUILTIN_FIELDS
+
+    expected = {row[0] for row in BUILTIN_FIELDS}
+    assert len(expected) == 21, "字段表数量变化时必须同步 docs/05 §7 与 docs/clients/README.md"
+
+    fields = client.get("/api/v1/admin/fields", headers=ADMIN_HEADERS).json()["fields"]
+    actual = {item["key"] for item in fields}
+    assert actual == expected
+    assert all(item["builtin"] is True for item in fields)
+
+
+def test_linux_and_android_keys_are_registered_individually(client: TestClient) -> None:
+    """Linux 四项状态与 Android 预留字段逐个在 registry 中（不只做集合包含）。"""
+    registry = _registry_keys(client)
+
+    for key in ("uptime_seconds", "battery_percent", "charging", "power_mode", "online"):
+        assert key in registry, f"Linux 上报键未注册：{key}"
+
+    for key in ("battery_percent", "charging", "network_type", "screen_on", "foreground"):
+        assert key in registry, f"Android 预留键未注册：{key}"

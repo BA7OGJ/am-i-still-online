@@ -111,6 +111,7 @@
 ```bash
 BASE="https://status.example.com/api/v1"
 ADMIN="Bearer <admin token>"
+TS=$(date +%s)          # 必须与服务端时间相差 ≤120 秒
 
 # 1) 创建设备，拿到 device_id 与一次性 Token
 curl -sS -X POST "$BASE/admin/devices" \
@@ -120,16 +121,16 @@ curl -sS -X POST "$BASE/admin/devices" \
 # 2) 心跳（seq 由客户端持久化递增）
 curl -sS -X POST "$BASE/devices/dev_1a2b3c4d/heartbeat" \
   -H "Authorization: Bearer pst_<redacted>" \
-  -H "X-Timestamp: 1765420000" -H "X-Nonce: 0123456789abcdef" \
+  -H "X-Timestamp: $TS" -H "X-Nonce: 0123456789abcdef" \
   -H "Content-Type: application/json" \
-  -d '{"seq":1,"observed_at":1765420000,"client_version":"0.1.0"}'
+  -d "{\"seq\":1,\"observed_at\":$TS,\"client_version\":\"0.1.0\"}"
 
-# 3) 字段上报（同一次采集合并成一条）
+# 3) 字段上报（同一次采集合并成一条；nonce 每次都要换）
 curl -sS -X POST "$BASE/devices/dev_1a2b3c4d/fields" \
   -H "Authorization: Bearer pst_<redacted>" \
-  -H "X-Timestamp: 1765420010" -H "X-Nonce: 0123456789abcdea" \
+  -H "X-Timestamp: $TS" -H "X-Nonce: 0123456789abcdea" \
   -H "Content-Type: application/json" \
-  -d '{"seq":2,"observed_at":1765420010,"fields":{"battery_percent":72,"charging":false,"power_mode":"balanced","uptime_seconds":86412}}'
+  -d "{\"seq\":2,\"observed_at\":$TS,\"fields\":{\"battery_percent\":72,\"charging\":false,\"power_mode\":\"balanced\",\"uptime_seconds\":86412}}"
 
 # 4) 公开页（无需鉴权）
 curl -sS "$BASE/public/presence"

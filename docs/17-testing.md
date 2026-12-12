@@ -37,7 +37,8 @@
 | `POST /keyboard` | 正常、含字符串字段（422）、last_1m > last_5m（422）、超范围（422） |
 | `GET /public/presence` | 结构正确、Private 字段缺席、隐藏设备缺席、隐私模式响应结构、ETag 与 304 |
 | `GET /public/stream` | 连接建立、presence 事件、device 事件节流、隐私模式切换推送 `privacy` 事件 |
-| 管理接口 | 无 Token（401）、非管理员 Token（403）、每个写接口的审计记录生成 |
+| 管理接口 | 无 Token / 错误 Token（401 `admin_unauthorized`）、未配置管理员 Token（503）、每个写接口的审计记录生成 |
+| 三端接入契约 | `backend/tests/test_client_contract.py`：Windows/Linux/Android 典型载荷走同一套鉴权头与 `seq` 幂等；上报键都被 `GET /admin/fields` 覆盖；`null` 落库为 `unavailable` |
 | legacy `/set` | 默认关闭时 404；开启后正常；密钥错误不泄露原因 |
 
 ### 2.3 隐私专项（阻断合并）

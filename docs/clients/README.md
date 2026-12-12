@@ -271,9 +271,12 @@ X-Nonce: 0123456789abcdef
 
 - `privacy`：`public`（可进公开页）/ `private`（只落库）/ `hidden`（停用，上报被拒收）。
 - `ttl_seconds`：新鲜度窗口；`min_interval_seconds`：建议的最小上报间隔，客户端**不得自行缩短**。
-- 客户端应把 registry 当作**发现与校验**来源；内置字段的权威定义在
+- **设备 Token 不能读取 registry**：`/admin/fields` 只认管理员凭据。客户端在编译期按本契约
+  固定自己会发的键集；registry 是给管理端/运维做核对、改隐私/ttl、停用字段用的。
+  客户端应把 registry 当作**发现与校验**来源；内置字段的权威定义在
   `backend/app/db/seed.py::BUILTIN_FIELDS`（当前 **21 个键**，完整表见
   [05-api-spec.md §7](../05-api-spec.md#7-字段-registry21-个内置键)）。
+- 新增字段属于服务端变更，必须先注册再让客户端上报，否则进 `rejected_fields`。
 - 新增字段属于服务端变更，必须先注册再让客户端上报，否则进 `rejected_fields`。
 
 ## 6. `null` = unknown（数据真实性）
@@ -294,22 +297,24 @@ X-Nonce: 0123456789abcdef
 ## 7. 三端字段子集
 
 权威注册表见 [05-api-spec.md §7](../05-api-spec.md#7-字段-registry21-个内置键)。下表只表示
-「各端计划采集哪些」；✅ = 正常上报，○ = 可选/按配置，— = 不上报。
+「各端**当前实现**采集哪些」；✅ = 正常上报，○ = 可选/按配置，— = 不上报。
+Linux 客户端已把采集范围收缩为四项状态 `uptime_seconds` / `battery_percent` / `charging` /
+`power_mode`，外加 `online`（见 `linux/HANDOFF.md`）；CPU/内存/前台等不再采集。
 
 | 字段键 | Windows | Linux | Android（预留） | 备注 |
 |---|---|---|---|---|
-| `cpu_percent` | ✅ | ✅ | — | |
-| `memory_percent` | ✅ | ✅ | — | |
+| `cpu_percent` | ✅ | — | — | Linux 已收缩，不再采集 |
+| `memory_percent` | ✅ | — | — | 同上 |
 | `memory_used_mb` | ✅ | — | — | private |
 | `disk_percent` | ○（默认关） | — | — | private |
 | `battery_percent` | — | ✅ | ✅ | 手机必报 |
 | `charging` | — | ✅ | ✅ | 手机必报 |
 | `power_mode` | — | ✅ | — | Linux `power-profiles-daemon` |
-| `screen_locked` | ✅ | ✅ | — | Android 用 `screen_on` 表达 |
+| `screen_locked` | ✅ | — | — | Linux 已收缩；Android 用 `screen_on` 表达 |
 | `screen_on` | — | — | ✅ | 手机必报 |
-| `foreground` | ✅ | ✅ | ○（需 UsageStats） | 未授权则 `null` |
-| `network_type` | ✅ | ✅ | ✅ | 只报类型，不读 SSID |
-| `last_user_input_at` | ✅ | ✅ | ○（弱证据） | private；拿不到就 `null` |
+| `foreground` | ✅ | — | ○（需 UsageStats） | 未授权则 `null` |
+| `network_type` | ✅ | — | ✅ | 只报类型，不读 SSID |
+| `last_user_input_at` | ✅ | — | ○（弱证据） | private；拿不到就 `null` |
 | `uptime_seconds` | ✅ | ✅ | — | |
 | `online` | — | ✅（现状） | —（不建议） | 设备级在线由 `last_seen_at` 派生，字段值不参与判定；见 §12 |
 | `keyboard_total_in_window` 等 4 个计数键 | ○（键盘通道开启时） | — | — | 走 §4.4 |
@@ -428,7 +433,7 @@ show_window_title: false
 |---|---|---|
 | 文档曾写「`online` 不由客户端上报」 | registry 有 `online`（public），Linux 客户端目前会发 `online` | 设备级 `online` 由 `last_seen_at`/`offline_declared_at` 派生，字段值不参与判定；建议后续统一为「不上报」 |
 | Android 预留文档提到 `screen_unlocked` / `battery_health` | 二者**未**在 `BUILTIN_FIELDS` 注册 | 上报会进 `rejected_fields`；Android 实现前需先注册 |
-| `docs/06` 提到 `quality=approximate` | 服务端 `quality` 只有 `ok` / `unavailable` | 客户端本地可标注近似，但不能作为上报字段 |
+| `docs/14` 提到 Android 的 `quality=approximate` | 服务端 `quality` 只有 `ok` / `unavailable` | 客户端本地可标注近似，但不能作为上报字段 |
 | `keyboard_*` 计数键 | 通过 `/fields` 直接上报也会被接受（已注册） | 会绕过通道开关；约定仍走 §4.4 |
 
 > 以上需要服务端改动的事项由主代理/所有者统一处理；本文件只记录，不影响当前契约。

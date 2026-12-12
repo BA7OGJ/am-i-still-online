@@ -153,7 +153,7 @@ PII_FORBIDDEN_KEYS = {"ssid", "bssid", "path", "url", "title", "window_title",
 
 ## 9. 限流与防滥用
 
-- 设备上报：按 `device_id` 限流（见 05 第 8 节）。
+- 设备上报：按 `device_id` 限流（见 05 第 9 节）。
 - 公开查询：按 IP 限流，并在 OpenResty 层做第二道限流。
 - 管理登录：失败计数 + 指数退避，超过阈值临时封禁 IP 15 分钟。
 - 请求体大小：上报 ≤ 16 KB，管理导入 ≤ 1 MB。

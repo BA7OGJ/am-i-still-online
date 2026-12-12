@@ -12,7 +12,7 @@
 | 02 | [02-tech-selection.md](02-tech-selection.md) | 技术选型与语言理由 | 1 | 草案 |
 | 03 | [03-architecture.md](03-architecture.md) | 系统架构、数据流、隐私流水线 | 2 | 草案 |
 | 04 | [04-data-model.md](04-data-model.md) | 数据库结构、字段元模型、保留策略 | 2 | 草案 |
-| 05 | [05-api-spec.md](05-api-spec.md) | REST / SSE 接口契约与示例 | 2 | 草案 |
+| 05 | [05-api-spec.md](05-api-spec.md) | REST 接口契约、21 字段表与实现状态（SSE 为规划） | 2 | 已对齐实现（阶段 3） |
 | 06 | [06-client-protocol.md](06-client-protocol.md) | 客户端上报协议、防重放、补传队列 | 2 | 草案 |
 | 07 | [07-activity-analysis.md](07-activity-analysis.md) | 活动状态机与判定规则 | 2 | 草案 |
 | 08 | [08-privacy-security.md](08-privacy-security.md) | 隐私边界、公开过滤、威胁模型 | 2 | 草案 |
@@ -34,6 +34,17 @@
 | [api/README.md](api/README.md) | **API 文档入口**：端点清单 + 实现状态矩阵 + 阅读顺序（规格仍以 `05` 为准） | 现行 |
 | [clients/README.md](clients/README.md) | **客户端接入契约（唯一权威）**：鉴权头、`seq` 幂等、四端点、字段 registry、`null` 语义、错误码与退避 | 现行 |
 | [clients/android.md](clients/android.md) | Android 接入预留：平台标识、字段子集、队列要求、隐私红线、验收清单 | 预留（未实现） |
+
+**推荐阅读顺序**：
+
+1. 先读 `05` §1–§3（通用约定、鉴权、防重放）——这是所有接口的共同前提；
+2. 写客户端再读 [clients/README.md](clients/README.md)（唯一权威接入契约）与
+   [06](06-client-protocol.md)（本地队列、脱敏、补传）；
+3. 写 Android 读 [clients/android.md](clients/android.md)，目录约定见
+   [`clients/android/README.md`](../clients/android/README.md)；
+4. 写服务端/测试读 `05` §4–§7 与 `backend/tests/test_client_contract.py`；
+5. 写管理端读 `05` §6 与 [13](13-admin-console.md)；
+6. 查「哪些接口真的能用」直接看 [api/README.md](api/README.md) 的状态矩阵。
 
 ## 项目一句话定位
 

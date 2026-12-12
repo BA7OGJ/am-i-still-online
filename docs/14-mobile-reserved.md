@@ -22,6 +22,12 @@ MVP **不实现**手机客户端，但**必须预留**：设备类型、字段�
 
 ## 3. 预留的协议要素
 
+> **现行契约（2026-12-12）**：三端统一接入契约以 [clients/README.md](clients/README.md) 为准，
+> Android 的字段子集、必报/可选与降级规则见 [clients/android.md](clients/android.md)。
+> 下表是早期规划，其中 `battery_health` / `screen_unlocked` **尚未在服务端
+> `BUILTIN_FIELDS` 注册**（上报会进 `rejected_fields`），`quality=approximate` 服务端也不支持；
+> 实现前需先在服务端注册，不要照抄本表。
+
 ### 3.1 设备类型
 
 - `kind = phone`，`platform ∈ {android, ios}`。
@@ -34,7 +40,7 @@ MVP **不实现**手机客户端，但**必须预留**：设备类型、字段�
 | `battery_percent` | percentage | public | 0–100 |
 | `charging` | boolean | public | |
 | `battery_health` | enum | private | `good/fair/poor/unknown`，多数设备为 unknown |
-| `network_type` | enum | public | `wifi / mobile / none / unknown`（与电脑共用） |
+| `network_type` | enum | public | `wifi / wired / mobile / none / unknown`（与电脑共用） |
 | `screen_on` | boolean | public | |
 | `screen_unlocked` | boolean | private | 可选，默认关闭 |
 | `foreground` | structured | public | 同电脑，经过 app_map 映射 |
@@ -57,6 +63,9 @@ POST /api/v1/devices/dev_phone/fields
   }
 }
 ```
+
+> `online` 虽在 registry 中注册，但设备级在线由 `last_seen_at` / `offline_declared_at` 派生，
+> 字段值不参与判定；手机端**不建议**上报 `online`（见 [clients/android.md](clients/android.md) §5.3）。
 
 ## 4. Android 客户端方案（阶段 4 实施）
 

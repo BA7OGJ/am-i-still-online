@@ -348,17 +348,13 @@ GET /api/v1/public/presence
       "state": "active",
       "state_label": "正在使用",
       "fields": {
-        "foreground": { "category": "work", "display_name": "VS Code", "title": "项目文档" },
         "cpu_percent": 12.5,
-        "memory_percent": 61.2,
-        "keyboard_last_1m": 41,
+        "foreground": { "category": "work", "display_name": "VS Code", "title": "项目文档" },
         "keyboard_active": true,
-        "uptime_seconds": 86412,
-        "battery_percent": 72.0,
-        "charging": false,
-        "power_mode": "balanced",
-        "network_type": "wired",
-        "screen_locked": false
+        "memory_percent": 61.2,
+        "network_type": "wifi",
+        "screen_locked": false,
+        "uptime_seconds": 86412
       }
     }
   ],
@@ -379,7 +375,8 @@ GET /api/v1/public/presence
 
 - 顶层**稳定键**为 `profile` / `presence` / `devices` / `timeline` / `theme` / `updated_at`
   （隐私模式下为 `privacy_mode` / `theme` / `presence` / `devices` / `timeline` / `updated_at`）。
-  另有主代理并行加入的 `page`，本文档暂不覆盖，见 §5.4。
+  另有 `page`（公开页刷新/去抖配置），契约与取值见 [12-web-ui.md](12-web-ui.md)
+  的「刷新速度与数据去抖」，本文档示例省略该键（见 §5.4）。
 - `fields` 中**仅包含 `privacy = public` 的字段**；公开页不会出现 `memory_used_mb`、
   `keyboard_last_5m`、`keyboard_last_15m`、`last_user_input_at`、`keyboard_rate_kpm` 等 Private 字段。
 - `state_label` 由服务端按 `settings.status_labels["device.<state>"]` 生成，前端**不硬编码状态文案**。
@@ -452,11 +449,14 @@ Accept: text/event-stream
 - 目标形态（阶段 4）：事件 `presence` / `device` / `ping` / `privacy`，设备事件节流 ≤ 1 次/5 秒。
 - **当前代码没有该路由**，调用返回 `404`；公开页目前用轮询（`GET /public/presence`）。
 
-### 5.4 并行变更占位（留给主代理）
+### 5.4 展示节拍（`page`）不在本规格展开
 
-- `public_page` 设置组与公开响应中的 `page`（公开页刷新/去抖配置）由主代理并行实现中；
-  本文档**暂不覆盖**该部分，避免与其正在改动的实现/示例冲突。
-- 本文档示例因此省略了 `page` 键；该键的实际结构与默认值以主代理最终提交为准。
+- 公开响应含 `page` 块（`poll_seconds` / `debounce_enabled` / `debounce_seconds` /
+  `debounce_threshold_percent`），隐私模式下同样下发。
+- 其来源是设置组 `public_page`（`PUT /api/v1/admin/settings/public_page`），
+  字段契约、默认值与前端去抖规则见 [12-web-ui.md](12-web-ui.md)「刷新速度与数据去抖」
+  与 [13-admin-console.md](13-admin-console.md) §2.2。
+- 本文档 §5.1 示例为突出隐私白名单而省略该键；实际响应**始终包含** `page`。
 
 ## 6. 管理接口（需管理员鉴权）
 
@@ -745,8 +745,9 @@ POST /api/v1/admin/session
 
 - 返回**代码默认值与数据库覆盖合并后**的完整设置。
 - 设置组：`profile`、`theme`、`status_labels`、`thresholds`、`retention`、`keyboard`、
-  `public_options`、`heartbeat`（默认值见 `backend/app/db/seed.py::DEFAULT_SETTINGS`）。
-  另有主代理并行新增的 `public_page`，本文档暂不覆盖（见 §5.4）。
+  `public_options`、`public_page`、`heartbeat`
+  （默认值见 `backend/app/db/seed.py::DEFAULT_SETTINGS`）。
+  `public_page` 的字段语义见 §5.4 与 [13-admin-console.md](13-admin-console.md) §2.2。
 - 错误：`401`、`503`。
 
 #### PUT `/admin/settings/{key}`
@@ -761,7 +762,7 @@ POST /api/v1/admin/session
 - **部分更新语义**：只提交要改的键；未提交的键在读取时**回落到代码默认值**（不是保留上一次的
   自定义值）。要保留旧值请把整组一起提交。
 - 类型/范围：布尔严格 `true/false`；整数 0–10,000,000；浮点 0–1；
-  字符串按字段截断/长度校验（≤400 字符，可空字段 ≤200），拒绝控制字符；
+  字符串做长度校验（一般 ≤400 字符，可空字段 ≤200；超长直接 `422`，不静默截断），拒绝控制字符；
   `value` JSON 超过 8192 字节 → `422`。
 - `theme` 额外校验：`accent`/`accent2` 必须十六进制颜色；`background` ∈ `gradient/color/image/none`；
   `background_value` 只允许受控渐变、十六进制/rgb/hsl 颜色或 http(s) 图片地址。
@@ -978,6 +979,6 @@ GET /readyz    → 200 {"status": "ok", "db": "ok"}     （就绪，执行 SELEC
 | 2026-12-12 | **按实现全量复核并补全**：新增 §4.6 `server-time`、§6.1 `session`、§6.2–6.7 每个管理端点的请求/响应/错误码、§7 完整 21 字段表、§5.3/§6.8 未实现清单 | 原文缺端点细节与字段表；用代码与测试核对，避免规划当现状 |
 | 2026-12-12 | §4.1 恢复 `next_heartbeat_seconds`（来自 `heartbeat.seconds`），纠正 12-11 的「已移除」记录 | 路由实际返回该键（`routes_ingest.py`），测试也断言 30 |
 | 2026-12-12 | §4.4 明确键盘通道响应与两个 403 码；§4.2 说明 `keyboard_*` 直接上报也会被接受 | 与 `routes_ingest.py`、`schemas.py` 对齐 |
-| 2026-12-12 | §5.1/§5.2 标注顶层稳定键；新增 §5.4 占位（`page` / `public_page` 留给主代理） | 主代理并行改动中，避免冲突 |
+| 2026-12-12 | §5.1/§5.2 标注顶层稳定键；§5.4 指向 docs/12 的展示节拍 `page` 与设置组 `public_page` | 保持与公开响应一致，同时不在本规格重复前端去抖细节 |
 | 2026-12-12 | §7.4 记录 `online`、Android `screen_unlocked`/`battery_health`、`quality=approximate` 等未注册/未实现不一致 | 只记录不修改服务端，交主代理决定 |
 | 2026-12-12 | §2 修正设备上报鉴权顺序与 `server-time` 也需防重放头；§9 管理接口未限流 | 与 `deps.py`、`replay.py` 对齐 |

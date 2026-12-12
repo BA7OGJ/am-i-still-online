@@ -1,5 +1,10 @@
 # 06 — 客户端协议与本地行为
 
+> 三端（Windows / Linux / 未来 Android）的**统一接入契约**（鉴权头、`seq` 幂等、四个上报端点、
+> 字段 registry、`null` 语义、错误码与退避）见 [clients/README.md](clients/README.md)。
+> 本文件只描述客户端的本地行为：采集、脱敏、队列、调度与配置，不再单独定义协议。
+> Android 专属契约见 [clients/android.md](clients/android.md)。
+
 ## 1. 客户端职责边界
 
 客户端**只做三件事**：采集、脱敏聚合、可靠上报。
