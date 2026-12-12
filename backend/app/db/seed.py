@@ -24,6 +24,7 @@ BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None
     ("gpu_percent", "GPU", "percentage", "private", 120, 30, "%", "gpu"),
     ("battery_percent", "电量", "percentage", "public", 300, 60, "%", "battery"),
     ("charging", "充电中", "boolean", "public", 300, 60, None, "battery"),
+    ("power_mode", "电源模式", "enum", "public", 300, 60, None, "battery"),
     ("screen_locked", "屏幕锁定", "boolean", "public", 120, 15, None, "lock"),
     ("screen_on", "屏幕点亮", "boolean", "public", 120, 15, None, "screen"),
     ("foreground", "前台应用", "structured", "public", 120, 15, None, "app"),
@@ -57,6 +58,9 @@ BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None
 
 FIELD_ENUMS: dict[str, list[str]] = {
     "network_type": ["wifi", "wired", "mobile", "none", "unknown"],
+    # 与 power-profiles-daemon / Linux 客户端 power_mode 采集器对齐；
+    # 「拿不到」用 null 表示，不要造一个 unknown 取值。
+    "power_mode": ["performance", "balanced", "power-saver"],
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {

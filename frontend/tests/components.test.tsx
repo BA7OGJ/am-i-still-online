@@ -6,7 +6,7 @@ import { DeviceCard } from "../src/components/DeviceCard";
 import { FreshnessBadge } from "../src/components/FreshnessBadge";
 import { Hero } from "../src/components/Hero";
 import { Timeline } from "../src/components/Timeline";
-import { makePresence } from "./fixtures";
+import { makeLinuxLaptop, makePresence } from "./fixtures";
 
 const NOW_MS = 1_700_000_000_000;
 
@@ -90,6 +90,21 @@ describe("DeviceCard", () => {
     expect(screen.getByText("App A")).toBeTruthy();
     expect(screen.getByText("键盘 活跃")).toBeTruthy();
     expect(screen.queryByText("41")).toBeNull();
+  });
+
+  it("Linux 笔记本卡片展示电量、充电、网络与电源模式", () => {
+    render(<DeviceCard device={makeLinuxLaptop()} />);
+    expect(screen.getByText("51%")).toBeTruthy();
+    expect(screen.getByText("未充电")).toBeTruthy();
+    expect(screen.getByText("Wi-Fi")).toBeTruthy();
+    expect(screen.getByText("电源 省电")).toBeTruthy();
+    expect(screen.getByText("运行 1 小时")).toBeTruthy();
+  });
+
+  it("电源模式缺失时不渲染该标签", () => {
+    const device = { ...makeLinuxLaptop(), fields: { battery_percent: 51 } };
+    render(<DeviceCard device={device} />);
+    expect(screen.queryByText(/电源 /)).toBeNull();
   });
 
   it("手机卡片展示电量、网络与屏幕状态", () => {

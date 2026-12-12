@@ -366,3 +366,19 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 - 运行数据：`presence/data/*.db*`
 
 以上均已写入 `presence/.gitignore`（不含任何真实 Token 或 `.env` 内容）。
+
+---
+
+## 8. Linux 端收尾（2026-12-12，第三轮）
+
+**背景**：所有者把采集范围收缩为 uptime / battery / power mode / online 四项，并要求保留挂起与关机信号处理；本轮把 Linux 端测试补齐并与服务端契约对齐。
+
+- ✅ Linux 测试补完：**156 passed / ruff 全绿**（`test_config` / `uptime` / `battery` / `online` / `power_mode` / `signals` / `credentials` / `cli` / `runtime`）。
+- ✅ core 顺手修跨平台缺陷：`_expand` 支持 `%VAR%` 与 `$VAR`/`${VAR}`（已并入 0.1.2）。
+- ✅ **字段契约对齐**：Linux 端原上报 `battery_charging`，服务端字段名是 `charging` → 已改名；`power_mode` 原先服务端没有 → 已在 `backend/app/db/seed.py` 新增 enum 字段（`performance` / `balanced` / `power-saver`，privacy=public，ttl=300）。
+- ✅ 前端：`ComputerBody` 增补电量 / 充电 / 网络 / 电源模式展示，`format.ts` 增 `POWER_MODE_LABELS`。
+- ✅ 端到端实测（临时 data 目录、127.0.0.1）：`init --admin-token` 注册 → `run --once` → 公开页返回 `battery_percent / charging / online / power_mode / uptime_seconds` 五项；SIGTERM 后公开页转为「离线」，说明 `offline` 事件被服务端接受。
+- ⚠️ 仍未验证：真实 `systemctl suspend` 下的挂起事件、systemd user 单元实机启停。
+
+**回归**：backend **154 passed** · frontend **51 passed** · core **82 passed** · linux **156 passed**；ruff / tsc 全绿。
+

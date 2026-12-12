@@ -76,6 +76,29 @@ export function makePresence(overrides: Partial<PublicPresence> = {}): PublicPre
   return { ...base, ...overrides };
 }
 
+/** 收缩后的 Linux 笔记本：四项状态齐全（在线、电量、电源模式、运行时长）。 */
+export function makeLinuxLaptop(): PublicPresence["devices"][number] {
+  return {
+    id: "dev_linux01",
+    display_name: "Linux 笔记本",
+    kind: "laptop",
+    platform: "linux",
+    online: true,
+    freshness: "fresh",
+    last_seen_at: NOW,
+    state: "active",
+    state_label: "正在使用",
+    fields: {
+      online: true,
+      uptime_seconds: 4269,
+      battery_percent: 51,
+      charging: false,
+      power_mode: "power-saver",
+      network_type: "wifi",
+    },
+  };
+}
+
 export const PRIVACY_PAYLOAD: PublicPayload = {
   privacy_mode: true,
   presence: {

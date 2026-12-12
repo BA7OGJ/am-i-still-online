@@ -36,6 +36,9 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
             "last_user_input_at": now - 10,
             "cpu_percent": 12.5,
             "network_type": "wired",
+            "battery_percent": 64,
+            "charging": True,
+            "power_mode": "balanced",
         },
         seq=1,
     ).status_code == 201
@@ -65,6 +68,10 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
     assert card["state"] == "active"
     assert card["state_label"] == "正在使用"
     assert card["fields"]["network_type"] == "wired"
+    # Linux 精简端的三个新状态必须能出现在公开页（enum 原样输出）。
+    assert card["fields"]["battery_percent"] == 64
+    assert card["fields"]["charging"] is True
+    assert card["fields"]["power_mode"] == "balanced"
 
 
 def test_etag_and_304(client: TestClient, device: DeviceAuth) -> None:

@@ -139,6 +139,29 @@ def test_enum_value_enforced(client: TestClient, device: DeviceAuth) -> None:
     assert response.status_code == 422
 
 
+def test_power_mode_accepted(client: TestClient, device: DeviceAuth, db: Session) -> None:
+    """Linux 端的 power_mode 是服务端 enum 字段，取值必须与 power-profiles-daemon 对齐。"""
+    response = post_fields(
+        client,
+        device,
+        {"power_mode": "power-saver", "charging": True, "battery_percent": 64},
+        seq=18,
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["rejected_fields"] == []
+    assert set(response.json()["accepted_fields"]) == {
+        "power_mode",
+        "charging",
+        "battery_percent",
+    }
+    assert "power_mode" in _field_keys(db, device.id)
+
+
+def test_power_mode_enum_value_enforced(client: TestClient, device: DeviceAuth) -> None:
+    response = post_fields(client, device, {"power_mode": "turbo"}, seq=19)
+    assert response.status_code == 422
+
+
 def test_extra_top_level_key_rejected(client: TestClient, device: DeviceAuth) -> None:
     headers = device_headers(device)
     response = client.post(

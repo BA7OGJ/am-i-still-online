@@ -14,6 +14,7 @@ import {
   keyboardLevel,
   NETWORK_LABELS,
   PLATFORM_LABELS,
+  POWER_MODE_LABELS,
 } from "../lib/format";
 import { FreshnessBadge } from "./FreshnessBadge";
 
@@ -66,6 +67,10 @@ function PhoneBody({ device }: { device: PublicDevice }) {
 function ComputerBody({ device }: { device: PublicDevice }) {
   const cpu = asNumber(device.fields["cpu_percent"]);
   const memory = asNumber(device.fields["memory_percent"]);
+  const battery = asNumber(device.fields["battery_percent"]);
+  const charging = asBoolean(device.fields["charging"]);
+  const network = asString(device.fields["network_type"]);
+  const powerMode = asString(device.fields["power_mode"]);
   const keyboard = keyboardLevel(asNumber(device.fields["keyboard_last_1m"]));
   const uptime = fmtUptime(asNumber(device.fields["uptime_seconds"]));
 
@@ -73,9 +78,19 @@ function ComputerBody({ device }: { device: PublicDevice }) {
     <>
       <Meter label="CPU" value={cpu} />
       <Meter label="内存" value={memory} />
+      {battery !== null ? <Meter label="电量" value={battery} /> : null}
       <div class="presence-meta">
         <span class="pill">键盘 {keyboard ?? "—"}</span>
         <span class="pill">运行 {uptime}</span>
+        {charging !== null ? <span class="pill">{charging ? "充电中" : "未充电"}</span> : null}
+        {network !== null ? (
+          <span class="pill">{NETWORK_LABELS[network] ?? "网络未知"}</span>
+        ) : null}
+        {powerMode !== null ? (
+          <span class="pill">
+            电源 {POWER_MODE_LABELS[powerMode] ?? "模式未知"}
+          </span>
+        ) : null}
       </div>
     </>
   );

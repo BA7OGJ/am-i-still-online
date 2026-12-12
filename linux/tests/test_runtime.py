@@ -57,7 +57,7 @@ def test_build_collectors_assembles_five_collectors(tmp_path: Path) -> None:
     assert {item.key for item in collectors} == {
         "uptime_seconds",
         "battery_percent",
-        "battery_charging",
+        "charging",
         "power_mode",
         "online",
     }
@@ -68,7 +68,7 @@ def test_build_collectors_assembles_five_collectors(tmp_path: Path) -> None:
     [
         ({"battery": False, "mode": False, "online": False}, ["uptime_seconds"]),
         ({"uptime": False, "mode": False, "online": False},
-         ["battery_percent", "battery_charging"]),
+         ["battery_percent", "charging"]),
         ({"uptime": False, "battery": False, "online": False}, ["power_mode"]),
         ({"uptime": False, "battery": False, "mode": False}, ["online"]),
         ({"uptime": False, "battery": False, "mode": False, "online": False}, []),
@@ -92,7 +92,7 @@ def test_build_collectors_injects_all_seams(tmp_path: Path) -> None:
     assert values == {
         "uptime_seconds": 3600,
         "battery_percent": 64,
-        "battery_charging": True,
+        "charging": True,
         "power_mode": "performance",
         "online": True,
     }
@@ -121,7 +121,7 @@ def test_run_once_reports_four_states_and_never_leaks_token(tmp_path: Path) -> N
     payload = fields[-1]["fields"]
     assert payload["uptime_seconds"] == 3600
     assert payload["battery_percent"] == 64
-    assert payload["battery_charging"] is True
+    assert payload["charging"] is True
     assert payload["power_mode"] == "balanced"
     assert payload["online"] is True
     assert TOKEN not in json.dumps(transport.sent, ensure_ascii=False)

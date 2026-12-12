@@ -35,6 +35,13 @@ export const PLATFORM_LABELS: Record<string, string> = {
   other: "未知系统",
 };
 
+/** 电源模式（power-profiles-daemon 取值），服务端 enum 与 Linux 客户端一致。 */
+export const POWER_MODE_LABELS: Record<string, string> = {
+  performance: "性能",
+  balanced: "均衡",
+  "power-saver": "省电",
+};
+
 export const NETWORK_LABELS: Record<string, string> = {
   wifi: "Wi-Fi",
   wired: "有线",

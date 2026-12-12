@@ -3,7 +3,8 @@
 两个字段共用一次读取（与 memory 的两个采集器同一模式）：
 
 - `battery_percent`：0–100 的整数；
-- `battery_charging`：是否正在充电（`Charging` / `Full` 视为 True）。
+- `charging`：是否正在充电（`Charging` / `Full` 视为 True）。这是**服务端已定义的键名**，
+  早先的 `battery_charging` 会被服务端按未知字段丢掉。
 
 红线（agent.md §6.3）：没有电池（台式机、虚拟机）或 sysfs 不可读时返回
 `unavailable`，**绝不伪造 0 或 False**。
@@ -159,9 +160,9 @@ class BatteryPercentCollector(_BatteryCollector):
 
 
 class BatteryChargingCollector(_BatteryCollector):
-    """`battery_charging`：是否在充电。"""
+    """`charging`：是否在充电（键名以服务端字段表为准）。"""
 
-    key = "battery_charging"
+    key = "charging"
 
     def collect(self) -> CollectResult:
         sample, failure = self._sample()

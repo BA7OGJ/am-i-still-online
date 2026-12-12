@@ -24,7 +24,7 @@ log_level: info
 # 由 core 保留以兼容 Windows 客户端，Linux 端没有对应采集器，开了也不会有字段。
 modules:
   uptime: true        # uptime_seconds   ← /proc/uptime
-  battery: true       # battery_percent / battery_charging ← /sys/class/power_supply
+  battery: true       # battery_percent / charging ← /sys/class/power_supply
   mode: true          # power_mode       ← powerprofilesctl（回退 platform_profile）
   online: true        # online           ← /sys/class/net（是否有非回环网卡 up）
   cpu: false

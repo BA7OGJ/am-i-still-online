@@ -32,7 +32,7 @@
 | 路径 | 状态 |
 |---|---|
 | `presence_linux/collectors/uptime.py` | 保留未改（`uptime_seconds`） |
-| `presence_linux/collectors/battery.py` | **新增**：`BatteryPercentCollector`（`battery_percent`）+ `BatteryChargingCollector`（`battery_charging`），共用一次 sysfs 读取；`capacity` 缺失回退 `energy_now/energy_full`；无电池→unavailable、内容非法→error、权限→permission_denied |
+| `presence_linux/collectors/battery.py` | **新增**：`BatteryPercentCollector`（`battery_percent`）+ `BatteryChargingCollector`（`charging`，服务端键名），共用一次 sysfs 读取；`capacity` 缺失回退 `energy_now/energy_full`；无电池→unavailable、内容非法→error、权限→permission_denied |
 | `presence_linux/collectors/power_mode.py` | **新增**：`powerprofilesctl get` 优先 → ACPI `platform_profile` 兜底；`normalize_mode()` 归一 `low-power`→`power-saver`；识别不了一律 unavailable（不猜默认值） |
 | `presence_linux/collectors/online.py` | **新增**：`/sys/class/net` 里除 `lo` 外任意网卡 `operstate=up` → True；只有 lo/全 down → **False（明确结论）**；目录不可读 → unavailable |
 | `presence_linux/signals.py` | **新增**：`parse_logind_line()` 解析 gdbus 行；`Signals` 事件汇总（`SimpleQueue` + `threading.Event`）；`LogindWatcher`（gdbus 子进程 + 读线程，缺失自动降级）；`install_shutdown_handlers()` 把 SIGTERM/SIGINT 映射成退出请求 |
@@ -90,21 +90,28 @@ core:    68 passed in 3.88s     ruff: All checks passed!
 
 | 项 | 结果 |
 |---|---|
-| 真实硬件采集 | `uptime_seconds=4168`、`battery_percent=53`、`battery_charging=False`、`power_mode='balanced'`、`online=True`，全部 `quality=ok` |
+| 真实硬件采集 | `uptime_seconds=4168`、`battery_percent=53`、`charging=False`、`power_mode='balanced'`、`online=True`，全部 `quality=ok` |
 | 端到端 `run`（指向不可达服务端） | 心跳/字段正常入队，退避 5/10/30/60s 符合设计，日志无 Token |
 | SIGTERM 关机路径 | 日志出现「收到信号 15，准备退出」→「退出原因：signal」，队列末尾为 `seq=25 kind=offline {"reason":"shutdown"}` |
 | logind 订阅可用性 | `gdbus monitor --dest org.freedesktop.login1` 能正常连上并输出信号；watcher 随进程退出干净停止 |
 
-### 3.2 仍未做（按优先级）
+### 3.2 本轮新增已验证（2026-12-12，接入真实后端）
+
+| 项 | 结果 |
+|---|---|
+| 字段契约对齐 | 服务端字段名是 **`charging`**（不是 `battery_charging`）→ 已改名；`power_mode` 服务端原先不存在 → 已在 `backend/app/db/seed.py` 增 enum 字段 |
+| `init --admin-token` 注册 | 走 `POST /api/v1/admin/devices` 成功拿到 `dev_9e7df65e`，Token 落 0600 文件 |
+| `run --once` 上报 | `POST /fields` 被接受，`drop_invalid=0`、`queue_size=0` |
+| 公开页可见 | `/api/v1/public/presence` 返回 `battery_percent=83.0` / `charging=true` / `online=true` / `power_mode="balanced"` / `uptime_seconds=7915` |
+| SIGTERM 关机路径 | 日志「收到信号 15」→「退出原因：signal」；随后公开页 `online=false`、`state=离线`，证明 `offline` 事件被服务端接受并生效 |
+
+### 3.3 仍未做（按优先级）
 
 1. **挂起实机验证**：`systemctl suspend` 前观察是否发出 `offline(reason="suspend")`。
    已知局限（不要美化）：`PrepareForSleep(true)` 到冻结可能不足一个 tick，事件有概率在恢复后才被主循环处理。
 2. **systemd unit 实机冒烟**：`install.sh` 或手动装 unit → `systemctl --user enable --now presence-client`，
    验证 `stop` 走 SIGTERM、崩溃后 `Restart=on-failure` 生效、不以 root 运行。
-3. **服务端联调**：`presence-client init --base-url … --admin-token …` → `run` → 公开页可见。
-   `presence/backend` 不在本仓库，需要时另行获取。
-4. **服务端字段白名单确认**（见 §5 风险 1）：`battery_percent` / `battery_charging` / `power_mode` / `online`
-   四个新键必须在后端字段表里存在。
+3. **前端两入口联调**：`npm run dev` 下确认公开页卡片对 Linux 设备展示电量/充电/网络/电源模式（组件测试已覆盖，未做浏览器人工确认）。
 
 ## 4. 环境（已就绪，别重建）
 
@@ -119,10 +126,11 @@ core:    68 passed in 3.88s     ruff: All checks passed!
 
 ## 5. 必须知道的两个风险
 
-1. **服务端字段白名单**：`/fields` 被视为一个整体，服务端返回 400/404/413/422 时 core 会判
-   `invalid` 并**整条丢弃**（含同一批里的 `uptime_seconds`）。新增的
-   `battery_percent` / `battery_charging` / `power_mode` / `online` 必须先在后端字段表里存在，
-   否则这些上报会静默消失。**本轮没有改 core 的这个分类逻辑**（属主明确"通信保持原样"）。
+1. **字段名必须与服务端一致**（本轮实测修正了认识）：服务端 `POST /fields` 对**未知字段**是
+   **逐个 rejected、不报错**（响应里 `rejected_fields` 列出），但**已知字段类型/范围错误会让整个请求 422**，
+   core 会把 422 判成 `invalid` 并丢弃整条（含同批的 `uptime_seconds`）。
+   所以：新增字段名要先对齐 `backend/app/db/seed.py` 的 `BUILTIN_FIELDS`；
+   `battery_charging` → `charging` 就是踩过的坑。
 2. **挂起事件的时序**：`PrepareForSleep(true)` 到系统冻结之间可能只有不到一个 tick，
    offline 事件有概率在**恢复之后**才被主循环处理（仍会记录这次挂起，只是时间戳偏后）。
    文档里已按此描述，不要再声称"保证挂起前送达"。
