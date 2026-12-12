@@ -190,6 +190,49 @@ def public_page_settings(page: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+# 自定义注入的上限（写入侧也按同一数字校验，这里再兜一层，防止老数据越界）。
+MAX_CUSTOM_INJECTION = 8000
+MAX_FOOTER_TEXT = 120
+
+
+def _safe_text(value: Any, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:limit]
+
+
+def _safe_group(raw: Any) -> Mapping[str, Any]:
+    return raw if isinstance(raw, Mapping) else {}
+
+
+def public_ui(ui: Mapping[str, Any] | None) -> dict[str, Any]:
+    """公开发布的外观/注入配置（白名单 + 截断）。
+
+    `custom_css` / `custom_js` 是所有者有意公开发布到页面的样式与脚本，
+    因此这里原样透传；它们由管理 Token 保护写入，且不敢放任何密钥（文档已警告）。
+    """
+    raw = ui or {}
+    psk = _safe_group(raw.get("pskreport"))
+    visitor = _safe_group(raw.get("visitor_card"))
+    return {
+        "glass": bool(raw.get("glass", False)),
+        "background_image": _safe_text(raw.get("background_image"), 400),
+        "custom_css": _safe_text(raw.get("custom_css"), MAX_CUSTOM_INJECTION),
+        "custom_js": _safe_text(raw.get("custom_js"), MAX_CUSTOM_INJECTION),
+        "footer_text": _safe_text(raw.get("footer_text"), MAX_FOOTER_TEXT),
+        "pskreport": {
+            "enabled": bool(psk.get("enabled", False)),
+            "title": _safe_text(psk.get("title"), 60) or "PSK Reporter",
+            "note": _safe_text(psk.get("note"), 200),
+            "link": _safe_text(psk.get("link"), 400),
+        },
+        "visitor_card": {
+            "enabled": bool(visitor.get("enabled", True)),
+            "probe_url": _safe_text(visitor.get("probe_url"), 400),
+        },
+    }
+
+
 def build_public_payload(
     snapshot: PresenceSnapshot,
     *,
@@ -200,9 +243,10 @@ def build_public_payload(
     thresholds: Mapping[str, int],
     theme: Mapping[str, Any] | None = None,
     page: Mapping[str, Any] | None = None,
+    ui: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if snapshot.privacy_mode:
-        return build_privacy_payload(snapshot, labels, now, theme, page)
+        return build_privacy_payload(snapshot, labels, now, theme, page, ui)
 
     devices = [
         build_public_device(
@@ -240,6 +284,7 @@ def build_public_payload(
         # 时间轴在阶段 4 实现；当前固定返回 null（不返回空数组，避免暗示「无活动」）。
         "timeline": None,
         "theme": public_theme(theme or {}),
+        "ui": public_ui(ui),
         "updated_at": snapshot.updated_at,
     }
     return payload
@@ -251,13 +296,16 @@ def build_privacy_payload(
     now: int,
     theme: Mapping[str, Any] | None = None,
     page: Mapping[str, Any] | None = None,
+    ui: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """隐私模式：不返回任何设备数据，也不返回个人资料（主题与刷新节拍属于展示配置，保留）。"""
+    """隐私模式：不返回任何设备数据，也不返回个人资料（主题、节拍与外观属于展示配置，保留）。"""
     return {
         "privacy_mode": True,
         "theme": public_theme(theme or {}),
         # 隐私模式下也要保留刷新节拍，否则页面不会继续轮询去发现"已退出隐私模式"。
         "page": public_page_settings(page),
+        # 外观配置同样保留：隐私提示本身也需要按所有者设定渲染。
+        "ui": public_ui(ui),
         "presence": {
             "label": _safe_label(labels, "presence.private", "隐私模式：暂不展示详细状态"),
             "level": "private",

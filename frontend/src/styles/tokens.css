@@ -17,13 +17,23 @@
   --border: #1d2026;
   --border-strong: #2b2f36;
 
-  /* 保留变量名以免主题下发时缺项（极简版不使用背景图/遮罩） */
+  /* 背景层：--bg-image 由主题（gradient/color/image）或 ui.background_image 写入，
+     由 global.css 的固定背景层绘制；--bg-overlay 只用于背景图上的暗化遮罩。 */
   --bg-image: none;
   --bg-overlay: transparent;
-  --card-opacity: 1;
+
+  /* 卡片表面层：平面模式下是不透明色；html.glass 时改成半透明玻璃。
+     --glass-blur / --card-alpha 由 lib/ui.ts 按 ui.glass 写到 :root。 */
   --card: var(--surface);
+  --card-2: var(--surface-2);
   --card-border: var(--border);
+  --card-alpha: 1;
+  --glass-blur: 0px;
   --shadow: none;
+  --card-opacity: 1;
+
+  /* 移动端安全区（iPhone 底部横条） */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   --state-active: #3ecf8e;
   --state-recent: #e0b355;

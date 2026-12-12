@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 
 import type { AdminApi, SettingsMap } from "../api";
+import { charLength, isHttpUrl } from "../validation";
 
 interface Props {
   api: AdminApi;
@@ -104,65 +105,114 @@ function ProfileCard({
     avatar_url: str(value["avatar_url"]),
     bio: str(value["bio"]),
   });
+  const [errors, setErrors] = useState<{ avatar_url?: string; avatar_text?: string }>({});
+
+  const avatarUrl = draft.avatar_url.trim();
+  const avatarText = draft.avatar_text.trim();
+  const textLength = charLength(avatarText);
+  // URL 非法时预览直接回退到文字头像，避免把浏览器错误信息渲染到页面上。
+  const previewUrl = avatarUrl !== "" && isHttpUrl(avatarUrl) ? avatarUrl : "";
+  const previewText = avatarText === "" ? "?" : Array.from(avatarText).slice(0, 2).join("");
+
+  const update = (part: Partial<typeof draft>) => {
+    setErrors({});
+    setDraft((previous) => ({ ...previous, ...part }));
+  };
+
+  const submit = () => {
+    const next: { avatar_url?: string; avatar_text?: string } = {};
+    if (avatarUrl !== "" && !isHttpUrl(avatarUrl)) {
+      next.avatar_url = "头像 URL 只允许 http(s):// 或留空";
+    }
+    if (textLength < 1) {
+      next.avatar_text = "头像文字需要 1–2 个字符";
+    } else if (textLength > 2) {
+      next.avatar_text = `头像文字最多 2 个字符（当前 ${textLength} 个）`;
+    }
+    setErrors(next);
+    if (next.avatar_url !== undefined || next.avatar_text !== undefined) return;
+    onSave({
+      nickname: draft.nickname.trim(),
+      avatar_text: avatarText,
+      avatar_url: avatarUrl,
+      bio: draft.bio.trim(),
+    });
+  };
+
   return (
     <section class="adm-card">
       <h2>个人资料</h2>
-      <div class="adm-form">
-        <label>
-          昵称
-          <input
-            class="adm-input"
-            value={draft.nickname}
-            onInput={(e) => {
-              setDraft({ ...draft, nickname: (e.currentTarget as HTMLInputElement).value });
-            }}
-          />
-        </label>
-        <label>
-          头像文字
-          <input
-            class="adm-input"
-            maxLength={2}
-            value={draft.avatar_text}
-            onInput={(e) => {
-              setDraft({ ...draft, avatar_text: (e.currentTarget as HTMLInputElement).value });
-            }}
-          />
-        </label>
-        <label>
-          头像 URL（可空）
-          <input
-            class="adm-input"
-            value={draft.avatar_url}
-            onInput={(e) => {
-              setDraft({ ...draft, avatar_url: (e.currentTarget as HTMLInputElement).value });
-            }}
-          />
-        </label>
-        <label>
-          一句话简介
-          <input
-            class="adm-input"
-            value={draft.bio}
-            onInput={(e) => {
-              setDraft({ ...draft, bio: (e.currentTarget as HTMLInputElement).value });
-            }}
-          />
-        </label>
+      <div class="adm-profile">
+        <div class="adm-form">
+          <label>
+            昵称
+            <input
+              class="adm-input"
+              aria-label="昵称"
+              value={draft.nickname}
+              onInput={(e) => {
+                update({ nickname: (e.currentTarget as HTMLInputElement).value });
+              }}
+            />
+          </label>
+          <label>
+            头像文字（1–2 字符）
+            <input
+              class="adm-input"
+              aria-label="头像文字"
+              maxLength={2}
+              value={draft.avatar_text}
+              onInput={(e) => {
+                update({ avatar_text: (e.currentTarget as HTMLInputElement).value });
+              }}
+            />
+            {errors.avatar_text !== undefined ? (
+              <span class="adm-error">{errors.avatar_text}</span>
+            ) : null}
+          </label>
+          <label>
+            头像 URL（可空，http(s)）
+            <input
+              class="adm-input"
+              aria-label="头像 URL"
+              placeholder="https://…/avatar.png"
+              value={draft.avatar_url}
+              onInput={(e) => {
+                update({ avatar_url: (e.currentTarget as HTMLInputElement).value });
+              }}
+            />
+            {errors.avatar_url !== undefined ? (
+              <span class="adm-error">{errors.avatar_url}</span>
+            ) : null}
+          </label>
+          <label>
+            一句话简介
+            <input
+              class="adm-input"
+              aria-label="一句话简介"
+              value={draft.bio}
+              onInput={(e) => {
+                update({ bio: (e.currentTarget as HTMLInputElement).value });
+              }}
+            />
+          </label>
+        </div>
+        <aside class="adm-profile-preview" aria-label="头像预览">
+          <div class="adm-avatar" data-testid="profile-avatar">
+            {previewUrl !== "" ? (
+              <img src={previewUrl} alt="头像预览" />
+            ) : (
+              <span>{previewText}</span>
+            )}
+          </div>
+          <span class="adm-hint">实时预览</span>
+        </aside>
       </div>
+      <p class="adm-hint">
+        头像 URL 留空时回退到文字头像；本轮不做文件上传，请填可公开访问的图片地址。
+      </p>
       <div class="adm-row adm-row-end">
-        <button
-          class="adm-btn"
-          disabled={busy}
-          onClick={() => {
-            onSave({
-              nickname: draft.nickname,
-              avatar_text: draft.avatar_text,
-              avatar_url: draft.avatar_url,
-              bio: draft.bio,
-            });
-          }}
-        >
+        <button class="adm-btn" disabled={busy} onClick={submit}>
           保存资料
         </button>
       </div>

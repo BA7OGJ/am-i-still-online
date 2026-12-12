@@ -12,7 +12,7 @@
 |---|---|---|
 | M0 文档 | `docs/00`–`18` 草案 + `agent.md` | ✅ 完成（草案，待所有者确认决策） |
 | 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成并通过测试 |
-| 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建 |
+| 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建（W14：毛玻璃/背景图/移动端/精简页脚/访客卡/PSK 位；**133 用例**） |
 | 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
 | 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **114 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
 | 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端两个字段 + 配置 GUI | ✅ 完成并通过测试（**实机待验**，见 W12） |
@@ -427,6 +427,75 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W14 · 版本回报 + 公开页/管理台 UI 扩展 —— ✅ 完成（2026-12-12）
+
+**背景**：所有者问「接口有没有版本回报」→ 答案是没有（`/healthz` 只回 `{"status":"ok"}`，
+`/openapi.json` 的 `version` 是硬编码 `0.1.0`，与部署的 commit 无关）。同轮要求改公开页与管理台的
+一批界面能力，并「同步」上游。
+
+**0. 先同步上游**：本地 `presence/` 从 `cf693db` 镜像（216 个文件：backend/core/linux/
+clients/windows/frontend/docs/deploy/scripts + 根文件），之后所有改动都在同步后的树上做。
+
+**1. 版本回报（backend）**
+
+| 位置 | 内容 |
+|---|---|
+| `app/__init__.py` | `__version__` 升到 **0.2.0**，作为唯一真源（`main.py` 的 `FastAPI(version=…)` 改用它） |
+| `app/build_info.py`（新） | `build_info()` → `{name, version, api, commit, built_at}`；commit/time 来自构建期环境变量，没配就是 `null`（不编造） |
+| `GET /api/v1/public/version`（新，公开） | 部署后一条 curl 确认线上版本与提交 |
+| `/healthz`、`/readyz` | 各加一个 `version` 字段（只含语义版本） |
+| `backend/Dockerfile` + `docker-compose.yml` | `ARG BUILD_COMMIT/BUILD_TIME` → `ENV PRESENCE_BUILD_*`；compose 从 `.env` 传入 |
+| `scripts/make_deploy_bundle.py` | 打包时额外生成 `BUILD_INFO`；服务器上 `cat BUILD_INFO >> .env` 即可注入 |
+
+**2. 公开页外观配置（backend）**
+
+- 新设置组 `ui`（`app/db/seed.py`）：`glass` / `background_image` / `custom_css` / `custom_js` /
+  `footer_text` / `pskreport{enabled,title,note,link}` / `visitor_card{enabled,probe_url}`；
+- `PUT /api/v1/admin/settings/ui` 走既有通用设置接口，新增**嵌套对象校验**（未知子键 422、
+  子键缺省用默认补齐）、**多行文本**（CSS/JS 允许 `\n`，各 8000 上限）、外链必须 http(s)、
+  整组上限 32 KB；
+- `privacy/serializer.py::public_ui()` 白名单导出并截断，随 `presence` 一起下发（隐私模式下也保留，
+  因为隐私提示本身要按外观配置渲染）；
+- **键名用 `link` 而不是 `url`**：公开 payload 有一条「不得出现 `url` 键」的隐私不变量测试，
+  因此所有公开外链统一叫 `link`；
+- `GET /api/v1/public/whoami`（新，公开）：访客自己的 IP（`CF-Connecting-IP` → `XFF` 首段 → 直连）
+  + UA 粗分类（`app/ua.py`：`desktop/mobile/tablet/bot`、系统、浏览器），**不做地理/运营商解析**、
+  不落库、不写日志；`probe_url` 只回传给前端，由前端自行请求第三方。
+
+**3. 公开页（子智能体 `public-ui`）**
+
+可选毛玻璃（`ui.glass`，14px，平面态仍保持原设计）、背景图可替换（`ui.background_image`，
+真正画到页面上并加双层暗化）、移动端适配（`viewport-fit=cover`、`100dvh`、≤640px 单列、
+40px 点击区、安全区）、**页脚精简为单行**（`© 年份 昵称` + 「隐私」折叠按钮；参考
+`10.2.3.27:8090` 的极简页脚）、PSK Reporter 预留展示位（关闭时不渲染、无数据只显示占位）、
+访客 IP 卡（`/whoami` + 可选外部探测对照，失败静默）。
+
+**4. 管理台（子智能体 `admin-ui`）**
+
+总览**心电图式心跳指示**（数据只来自现成的 `admin/devices`，12 秒轮询、页面隐藏暂停、
+`prefers-reduced-motion` 下静态）、「界面」页新增外观/注入/PSK/访客卡四组编辑（整组 PUT）、
+**头像可修改**（URL + 文字，实时预览，URL http(s) 校验，不做文件上传）、
+总览底部版本行（取不到就隐藏）。
+
+**回归（同一台机、同一时段）**
+
+| 套件 | 结果 |
+|---|---|
+| `backend/` | **195 passed**（183 → +12）；`ruff` 全绿；`mypy app` 35 files no issues |
+| `frontend/` | **133 passed / 16 文件**（73 → +60）；`tsc --noEmit` 通过；双入口构建成功（主 JS 24.05 kB gzip 8.77、管理 JS 39.78 kB gzip 12.34） |
+| `clients/core/` | 未改动（沿用 110 passed 基线） |
+| `clients/windows/` | 未改动（沿用 114 passed 基线） |
+| `linux/` | 只镜像上游，未改动 |
+
+**未做 / 已知限制**
+
+- 访客卡与心电图**只做了 jsdom 组件测试**，没有真机浏览器截图（本机无浏览器调试入口）；
+- 头像只支持 http(s) URL，**没有文件上传**（需要新接口与存储，留到下一轮）；
+- PSK Reporter 只做「展示位 + 占位」，真实数据源（抓 spot 或自建接口）未接；
+- `custom_js` 若被站点 CSP 禁止内联脚本会静默失效（样式注入不受影响）。
+
+---
+
 ### W13 · 部署交付物（容器环境契约）—— 🟡 文件已就绪，待服务器验证（2026-12-12）
 
 所有者准备在服务器上开容器，本轮给出「可接受的配置环境」并落成文件（都在仓库里）：
@@ -667,8 +736,8 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 
 | 套件 | 命令（在对应目录） | 结果 |
 |---|---|---|
-| backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **173 passed** / 全绿 / 33 files no issues |
-| frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **59 passed** / 通过 / 双入口 |
+| backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **195 passed** / 全绿 / 35 files no issues |
+| frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **133 passed** / 通过 / 双入口 |
 | core | `..\.venv\Scripts\python -m pytest` | **110 passed** |
 | windows | `..\.venv\Scripts\python -m pytest`（`PYTHONPATH=..\core`） | **114 passed** |
 | linux | `..\.venv\Scripts\python -m pytest` | 156 用例（Windows 上 2 条 `0600` 断言不适用） |

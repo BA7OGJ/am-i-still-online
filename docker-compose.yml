@@ -27,6 +27,9 @@ services:
         #     PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
         PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
         PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        # 版本回报用：把部署包的 commit 与打包时间注入镜像（由 BUILD_INFO 追加进 .env）。
+        BUILD_COMMIT: ${PRESENCE_BUILD_COMMIT:-}
+        BUILD_TIME: ${PRESENCE_BUILD_TIME:-}
     image: presence-api:0.1.0
     container_name: presence-api
     restart: unless-stopped

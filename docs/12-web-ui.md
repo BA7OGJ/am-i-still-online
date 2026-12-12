@@ -232,3 +232,30 @@ frontend/
 3. 非数值字段（布尔/字符串/前台结构）不参与阈值，但仍需连续两次一致，避免卡片闪动；
 4. 字段消失时立即跟随，不会残留旧值；
 5. 前端对 `poll_seconds` 再夹一层 3–300 秒，配置写坏也不会把浏览器打爆。
+
+## 外观与可注入配置（2026-12-12 追加，W14）
+
+公开页的外观不再写死在前端，而是由服务端设置组 `ui` 下发（`GET /api/v1/public/presence` 的 `ui` 字段），
+管理台「界面」页在线编辑，改完下一次轮询即生效（`PUT /api/v1/admin/settings/ui`，整组替换）。
+
+| 键 | 默认 | 上限/约束 | 作用 |
+|---|---|---|---|
+| `glass` | false | bool | 毛玻璃效果（卡片 `backdrop-filter` + 半透明；关掉回到「平面色 + 1px 描边」） |
+| `background_image` | "" | http(s) URL | 背景图；空则用 `theme.background_value` |
+| `custom_css` | "" | ≤ 8000 字符，允许换行 | 注入到公开页的 `<style>`，对所有访客可见 |
+| `custom_js` | "" | ≤ 8000 字符，允许换行 | 注入到公开页的 `<script>`，同上 |
+| `footer_text` | "" | ≤ 120 字 | 页脚一行自定义文字；空 = `© 年份 昵称` |
+| `pskreport` | `{enabled:false,…}` | `enabled` / `title` / `note` / `link`(http(s)) | PSK Reporter 展示位，关闭时前端不渲染 |
+| `visitor_card` | `{enabled:true,probe_url:""}` | `enabled` / `probe_url`(http(s) 或空) | 访客 IP 卡：服务端看到的 IP + UA 分类；可选外部回显对比 |
+
+要点：
+
+- **注入内容会原样出现在公开页**，属于所有者自己发布的内容；管理台保存前有明确警告，**不得放密钥**。
+  注入只在内容变化时替换一次，失败（如 CSP 拦截）不影响页面主体。
+- **页脚精简**：默认只有一行 `© 年份 昵称`；原来的隐私说明收进「隐私」按钮，点击才展开。
+- **访客 IP 卡**：只展示访客自己的 IP 与设备类型（`desktop/mobile/tablet/bot`）、系统、浏览器；
+  数据来自 `GET /api/v1/public/whoami`，**不做地理/运营商解析**，前端不落 localStorage。
+  配置了 `probe_url` 时额外请求该公开回显服务做对照（经代理时两个 IP 可能不一致，会给出小字提示）。
+- **移动端**：≤640px 单列、无横向滚动、可点区域 ≥40px、`100dvh` + 安全区内边距。
+- **PSK Reporter**：组件预留 `items` 挂载点（呼号/频率/模式/信噪/时间），当前无数据时显示
+  「PSK Reporter 数据待接入」占位，**不伪造任何站点数据**。

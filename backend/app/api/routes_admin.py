@@ -147,17 +147,59 @@ class ManualStatus(BaseModel):
     until: int | None = Field(default=None, ge=0)
 
 
-def _clean_text(value: str, *, limit: int) -> str:
-    text = value.strip()
+def _clean_text(value: str, *, limit: int, multiline: bool = False) -> str:
+    # 自定义 CSS/JS 允许换行与制表符；其它控制字符一律拒绝。
+    text = value.replace("\r\n", "\n").replace("\r", "\n") if multiline else value
+    text = text.strip()
     if len(text) > limit:
         raise unprocessable("文本过长")
-    if any(ord(ch) < 32 for ch in text):
+    allowed = {9, 10} if multiline else set()
+    if any(ord(ch) < 32 and ord(ch) not in allowed for ch in text):
         raise unprocessable("文本含控制字符")
     return text
 
 
+def _require_http_url(value: str, label: str) -> None:
+    if not _SAFE_URL.match(value):
+        raise unprocessable(f"{label} 必须是 http(s) URL")
+
+
+def _validate_nested_setting(
+    field: str, default: dict[str, Any], raw: Any
+) -> dict[str, Any]:
+    """`ui.pskreport` / `ui.visitor_card` 这类嵌套对象：只允许默认值里有的子键。"""
+    if not isinstance(raw, dict):
+        raise unprocessable(f"设置项 {field} 必须是对象")
+    unknown = set(raw) - set(default)
+    if unknown:
+        raise unprocessable(f"设置项 {field} 含未允许的子键")
+    merged = dict(default)
+    for sub, sub_default in default.items():
+        if sub not in raw:
+            continue
+        value = raw[sub]
+        if isinstance(sub_default, bool):
+            if not isinstance(value, bool):
+                raise unprocessable(f"设置项 {field}.{sub} 必须是布尔值")
+            merged[sub] = value
+        elif isinstance(sub_default, str):
+            if not isinstance(value, str):
+                raise unprocessable(f"设置项 {field}.{sub} 必须是字符串")
+            text = _clean_text(value, limit=400)
+            if sub in {"link", "probe_url"} and text:
+                _require_http_url(text, f"{field}.{sub}")
+            merged[sub] = text
+        else:
+            raise unprocessable(f"设置项 {field}.{sub} 不支持")
+    return merged
+
+
 def _validate_setting(key: str, value: Any) -> dict[str, Any]:
-    """严格校验热更新设置：不允许注入任意 CSS/HTML，也不允许塞入未知字段。"""
+    """严格校验热更新设置：不允许注入任意 HTML、也不允许塞入未知字段。
+
+    例外：`ui.custom_css` / `ui.custom_js` 是所有者**有意**注入到公开页的样式与脚本，
+    按约定原样保存（有长度上限），文档里明确警告不能放任何密钥。
+    """
     if key not in DEFAULT_SETTINGS:
         raise not_found("未知设置项")
     if not isinstance(value, dict):
@@ -166,7 +208,8 @@ def _validate_setting(key: str, value: Any) -> dict[str, Any]:
     unknown = set(value) - set(defaults)
     if unknown:
         raise unprocessable("设置值含未允许的键")
-    if len(json.dumps(value)) > 8192:
+    max_bytes = 32_768 if key == "ui" else 8192
+    if len(json.dumps(value)) > max_bytes:
         raise unprocessable("设置值过大")
 
     cleaned: dict[str, Any] = {}
@@ -196,6 +239,8 @@ def _validate_setting(key: str, value: Any) -> dict[str, Any]:
                 cleaned[field] = _clean_text(raw, limit=200)
             else:
                 raise unprocessable(f"设置项 {field} 类型错误")
+        elif isinstance(default, dict):
+            cleaned[field] = _validate_nested_setting(field, default, raw)
         elif isinstance(default, str):
             if not isinstance(raw, str):
                 raise unprocessable(f"设置项 {field} 必须是字符串")
@@ -230,8 +275,22 @@ def _validate_setting(key: str, value: Any) -> dict[str, Any]:
     return cleaned
 
 
+# `ui` 分组的字符串上限：注入内容可以长，但必须有界（发布到公开页的东西）。
+_UI_TEXT_LIMITS: dict[str, int] = {
+    "custom_css": 8000,
+    "custom_js": 8000,
+    "footer_text": 120,
+    "background_image": 400,
+}
+
+
 def _validate_setting_string(key: str, field: str, raw: str) -> str:
-    text = _clean_text(raw, limit=400)
+    if key == "ui" and field in {"custom_css", "custom_js"}:
+        return _clean_text(raw, limit=_UI_TEXT_LIMITS[field], multiline=True)
+    limit = _UI_TEXT_LIMITS.get(field, 400) if key == "ui" else 400
+    text = _clean_text(raw, limit=limit)
+    if key == "ui" and field == "background_image" and text:
+        _require_http_url(text, "ui.background_image")
     if key == "theme" and field == "background_value":
         _validate_background(text)
     if key == "profile" and field == "avatar_url" and text and not _SAFE_URL.match(text):

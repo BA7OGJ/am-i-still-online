@@ -81,6 +81,51 @@ export interface PublicTheme {
   card_opacity?: number;
 }
 
+/** PSK Reporter 展示位配置（所有者在管理台配置，公开页只按它渲染）。 */
+export interface PskReportSettings {
+  enabled: boolean;
+  title: string;
+  note: string;
+  /** 外链地址；字段名用 `link` —— 公开负载里禁止出现 `url` 键（隐私不变量）。 */
+  link: string;
+}
+
+/** 访客信息卡配置；`probe_url` 是公开探测服务地址，空表示不探测。 */
+export interface VisitorCardSettings {
+  enabled: boolean;
+  probe_url: string;
+}
+
+/** 公开页外观/注入配置（服务端 `ui` 组；隐私模式下同样下发）。 */
+export interface UiSettings {
+  glass: boolean;
+  /** "" 或 http(s) 图片地址；空时回退到主题背景。 */
+  background_image: string;
+  custom_css: string;
+  custom_js: string;
+  footer_text: string;
+  pskreport: PskReportSettings;
+  visitor_card: VisitorCardSettings;
+}
+
+export type VisitorDeviceType = "desktop" | "mobile" | "tablet" | "bot" | "unknown";
+export type VisitorOs = "Windows" | "macOS" | "Linux" | "Android" | "iOS" | "unknown";
+export type VisitorBrowser = "Chrome" | "Edge" | "Firefox" | "Safari" | "unknown";
+
+export interface VisitorDevice {
+  type: VisitorDeviceType;
+  os: VisitorOs;
+  browser: VisitorBrowser;
+}
+
+/** `GET /api/v1/public/whoami`：只描述当前访客自己的请求，前端不做缓存、不上报。 */
+export interface WhoamiPayload {
+  ok: boolean;
+  ip: string | null;
+  device: VisitorDevice;
+  probe_url: string;
+}
+
 /** 公开页的刷新/去抖配置（服务端 `public_page` 设置组；隐私模式下也会下发）。 */
 export interface PageSettings {
   poll_seconds?: number;
@@ -96,6 +141,8 @@ export interface PublicPresence {
   timeline: TimelineEvent[] | null;
   theme?: PublicTheme;
   page?: PageSettings;
+  /** 外观/注入配置；旧版后端可能没有这个字段。 */
+  ui?: UiSettings;
   updated_at: number;
   privacy_mode?: false;
 }
@@ -107,6 +154,8 @@ export interface PrivacyPayload {
   timeline: null;
   theme?: PublicTheme;
   page?: PageSettings;
+  /** 隐私模式下仍下发外观配置（提示页也要按所有者设定渲染）。 */
+  ui?: UiSettings;
   updated_at: number;
 }
 

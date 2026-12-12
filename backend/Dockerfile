@@ -12,10 +12,17 @@ FROM ${PYTHON_IMAGE}
 # 依赖源可替换：默认 PyPI；国内可用清华 / 阿里云镜像。
 ARG PIP_INDEX_URL=https://pypi.org/simple
 
+# 构建信息：部署后由 /api/v1/public/version 与 /healthz 回报，便于确认线上版本。
+# 不传则接口里 commit/built_at 为 null（源码直跑时同理），不会编造。
+ARG BUILD_COMMIT=
+ARG BUILD_TIME=
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PRESENCE_BUILD_COMMIT=${BUILD_COMMIT} \
+    PRESENCE_BUILD_TIME=${BUILD_TIME}
 
 WORKDIR /app
 

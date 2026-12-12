@@ -239,3 +239,107 @@ def test_admin_session_reflects_privacy_mode(client: TestClient, db: Session) ->
     db.commit()
     body = client.get("/api/v1/admin/session", headers=ADMIN_HEADERS).json()
     assert body["privacy_mode"] is True
+
+
+# ------------------------------------------------- 公开页外观配置（ui）与版本回报
+
+
+def test_ui_settings_defaults_present(client: TestClient) -> None:
+    settings = client.get("/api/v1/admin/settings", headers=ADMIN_HEADERS).json()["settings"]
+    ui = settings["ui"]
+    assert ui["glass"] is False
+    assert ui["background_image"] == ""
+    assert ui["pskreport"] == {
+        "enabled": False,
+        "title": "PSK Reporter",
+        "note": "",
+        "link": "",
+    }
+    assert ui["visitor_card"] == {"enabled": True, "probe_url": ""}
+
+
+def test_ui_settings_roundtrip_and_nested_defaults(client: TestClient) -> None:
+    """整组保存：嵌套对象缺子键时用默认值补齐，避免前端漏字段导致读回为空。"""
+    response = client.put(
+        "/api/v1/admin/settings/ui",
+        json={
+            "value": {
+                "glass": True,
+                "background_image": "https://example.com/bg.jpg",
+                "custom_css": "body { backdrop-filter: blur(12px); }\n",
+                "custom_js": "console.log('hi');\nconsole.log('there');",
+                "footer_text": "© 2026 森林",
+                "pskreport": {"enabled": True, "title": "我的 PSK", "link": "https://pskreporter.info"},
+                "visitor_card": {"enabled": False},
+            }
+        },
+        headers=ADMIN_HEADERS,
+    )
+    assert response.status_code == 200, response.text
+    # 公开接口立刻生效
+    ui = client.get("/api/v1/public/presence").json()["ui"]
+    assert ui["glass"] is True
+    assert ui["custom_js"].count("console.log") == 2
+    assert ui["pskreport"]["enabled"] is True
+    assert ui["pskreport"]["link"] == "https://pskreporter.info"
+    assert ui["visitor_card"]["enabled"] is False
+    # 缺省子键被补齐
+    assert ui["visitor_card"]["probe_url"] == ""
+
+
+def test_ui_settings_reject_unknown_subkey(client: TestClient) -> None:
+    response = client.put(
+        "/api/v1/admin/settings/ui",
+        json={"value": {"pskreport": {"enabled": True, "evil": 1}}},
+        headers=ADMIN_HEADERS,
+    )
+    assert response.status_code == 422
+
+
+def test_ui_settings_reject_bad_urls(client: TestClient) -> None:
+    for field in ("background_image",):
+        response = client.put(
+            "/api/v1/admin/settings/ui",
+            json={"value": {field: "javascript:alert(1)"}},
+            headers=ADMIN_HEADERS,
+        )
+        assert response.status_code == 422, field
+    response = client.put(
+        "/api/v1/admin/settings/ui",
+        json={"value": {"visitor_card": {"probe_url": "ftp://example.com/ip"}}},
+        headers=ADMIN_HEADERS,
+    )
+    assert response.status_code == 422
+
+
+def test_ui_settings_injection_length_limits(client: TestClient) -> None:
+    too_long = "a" * 8001
+    for field in ("custom_css", "custom_js"):
+        response = client.put(
+            "/api/v1/admin/settings/ui",
+            json={"value": {field: too_long}},
+            headers=ADMIN_HEADERS,
+        )
+        assert response.status_code == 422, field
+    response = client.put(
+        "/api/v1/admin/settings/ui",
+        json={"value": {"footer_text": "x" * 121}},
+        headers=ADMIN_HEADERS,
+    )
+    assert response.status_code == 422
+
+
+def test_ui_settings_reject_control_chars_outside_injection(client: TestClient) -> None:
+    """CSS/JS 允许换行；页脚文字仍然不允许控制字符。"""
+    ok_css = client.put(
+        "/api/v1/admin/settings/ui",
+        json={"value": {"custom_css": "a{}\nb{}"}},
+        headers=ADMIN_HEADERS,
+    )
+    assert ok_css.status_code == 200
+    bad_footer = client.put(
+        "/api/v1/admin/settings/ui",
+        json={"value": {"footer_text": "a\x07b"}},
+        headers=ADMIN_HEADERS,
+    )
+    assert bad_footer.status_code == 422

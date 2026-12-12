@@ -117,6 +117,13 @@ def build_bundle(root: Path, out_dir: Path, *, commit: str | None = None) -> Pat
             f"packed_at={datetime.now(timezone.utc).isoformat(timespec='seconds')}\n",
             encoding="utf-8",
         )
+        # 追加到服务器的 .env 后，镜像构建期会把它注入，`/api/v1/public/version` 即可回报。
+        packed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        (stage / "BUILD_INFO").write_text(
+            f"PRESENCE_BUILD_COMMIT={resolved}\n"
+            f"PRESENCE_BUILD_TIME={packed_at}\n",
+            encoding="utf-8",
+        )
         checksums = []
         for path in sorted(stage.rglob("*")):
             if path.is_file():

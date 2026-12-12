@@ -61,6 +61,10 @@ export interface AdminDevice {
   sort_order: number;
   created_at: number;
   last_seen_at: number | null;
+  /** 服务端下发的在线判定；旧后端可能没有这个字段，心跳组件会退回按 last_seen_at 估算。 */
+  online?: boolean;
+  /** 该设备最新字段值（结构随字段定义变化，管理台只做透传，不渲染）。 */
+  fields?: Record<string, unknown>;
   tokens: DeviceToken[];
 }
 
@@ -94,6 +98,15 @@ export interface AdminPresence {
 
 export type SettingsMap = Record<string, Record<string, unknown>>;
 
+/** `GET /api/v1/public/version`（公开，无需 Token）的响应。 */
+export interface ServerVersion {
+  name: string;
+  version: string;
+  api: string;
+  commit: string | null;
+  built_at: string | null;
+}
+
 /** 键值（字段定义）。privacy: public 公开 / private 存但不公开 / hidden 停用。 */
 export type FieldPrivacy = "public" | "private" | "hidden";
 
@@ -126,6 +139,7 @@ export interface AdminApi {
   revokeToken(tokenId: string): Promise<void>;
   getSettings(): Promise<SettingsMap>;
   putSetting(key: string, value: Record<string, unknown>): Promise<void>;
+  getVersion(): Promise<ServerVersion>;
   listFields(): Promise<FieldDefinition[]>;
   patchField(key: string, payload: FieldPatchPayload): Promise<FieldDefinition>;
   deleteField(key: string): Promise<{ removed_values: number }>;
@@ -134,6 +148,31 @@ export interface AdminApi {
   clearManual(): Promise<void>;
   setPrivacyMode(enabled: boolean): Promise<void>;
   setPauseReporting(paused: boolean): Promise<void>;
+}
+
+/** 把响应统一解成数据或 {@link ApiError}（管理端与公开端共用）。 */
+async function parseResponse<T>(response: Response): Promise<T> {
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  let data: unknown = null;
+  const text = await response.text();
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text) as unknown;
+    } catch {
+      data = null;
+    }
+  }
+  if (!response.ok) {
+    const error = (data as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(
+      response.status,
+      error?.code ?? "http_error",
+      error?.message ?? `请求失败（HTTP ${String(response.status)}）`,
+    );
+  }
+  return data as T;
 }
 
 async function request<T>(
@@ -157,27 +196,18 @@ async function request<T>(
   } catch {
     throw new ApiError(0, "network_error", "无法连接服务端");
   }
-  if (response.status === 204) {
-    return undefined as T;
+  return parseResponse<T>(response);
+}
+
+/** 公开接口：不带 Token（版本号这类信息本来就在公开页可见）。 */
+async function requestPublic<T>(path: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, { method: "GET" });
+  } catch {
+    throw new ApiError(0, "network_error", "无法连接服务端");
   }
-  let data: unknown = null;
-  const text = await response.text();
-  if (text.length > 0) {
-    try {
-      data = JSON.parse(text) as unknown;
-    } catch {
-      data = null;
-    }
-  }
-  if (!response.ok) {
-    const error = (data as { error?: { code?: string; message?: string } } | null)?.error;
-    throw new ApiError(
-      response.status,
-      error?.code ?? "http_error",
-      error?.message ?? `请求失败（HTTP ${String(response.status)}）`,
-    );
-  }
-  return data as T;
+  return parseResponse<T>(response);
 }
 
 export function createApi(token: string): AdminApi {
@@ -211,6 +241,7 @@ export function createApi(token: string): AdminApi {
     putSetting: async (key, value) => {
       await call<{ ok: boolean }>(`/settings/${key}`, { method: "PUT", body: { value } });
     },
+    getVersion: () => requestPublic<ServerVersion>("/api/v1/public/version"),
     listFields: async () => (await call<{ fields: FieldDefinition[] }>("/fields")).fields,
     patchField: async (key, payload) =>
       (

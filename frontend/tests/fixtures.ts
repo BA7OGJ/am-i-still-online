@@ -1,8 +1,33 @@
 /** 合成测试数据（不使用任何真实设备数据）。 */
 
-import type { PublicPayload, PublicPresence } from "../src/api/types";
+import type { PublicPayload, PublicPresence, UiSettings, WhoamiPayload } from "../src/api/types";
 
 const NOW = 1_700_000_000;
+
+/** 外观配置：默认全关，避免给旧用例引入额外请求/节点。 */
+export function makeUi(overrides: Partial<UiSettings> = {}): UiSettings {
+  const base: UiSettings = {
+    glass: false,
+    background_image: "",
+    custom_css: "",
+    custom_js: "",
+    footer_text: "",
+    pskreport: { enabled: false, title: "PSK Reporter", note: "", link: "" },
+    visitor_card: { enabled: false, probe_url: "" },
+  };
+  return { ...base, ...overrides };
+}
+
+/** `/public/whoami` 的合成响应。 */
+export function makeWhoami(overrides: Partial<WhoamiPayload> = {}): WhoamiPayload {
+  const base: WhoamiPayload = {
+    ok: true,
+    ip: "203.0.113.7",
+    device: { type: "desktop", os: "Windows", browser: "Chrome" },
+    probe_url: "",
+  };
+  return { ...base, ...overrides };
+}
 
 export function makePresence(overrides: Partial<PublicPresence> = {}): PublicPresence {
   const base: PublicPresence = {

@@ -367,16 +367,35 @@ GET /api/v1/public/presence
     "overlay": 0.55,
     "card_opacity": 0.58
   },
+  "ui": {
+    "glass": false,
+    "background_image": "",
+    "custom_css": "",
+    "custom_js": "",
+    "footer_text": "",
+    "pskreport": { "enabled": false, "title": "PSK Reporter", "note": "", "link": "" },
+    "visitor_card": { "enabled": true, "probe_url": "" }
+  },
   "updated_at": 1765420011
 }
 ```
 
 注意：
 
-- 顶层**稳定键**为 `profile` / `presence` / `devices` / `timeline` / `theme` / `updated_at`
-  （隐私模式下为 `privacy_mode` / `theme` / `presence` / `devices` / `timeline` / `updated_at`）。
+- 顶层**稳定键**为 `profile` / `presence` / `devices` / `timeline` / `theme` / `ui` / `updated_at`
+  （隐私模式下为 `privacy_mode` / `theme` / `presence` / `devices` / `timeline` / `ui` / `updated_at`）。
   另有 `page`（公开页刷新/去抖配置），契约与取值见 [12-web-ui.md](12-web-ui.md)
   的「刷新速度与数据去抖」，本文档示例省略该键（见 §5.4）。
+  另有 `page`（刷新节拍/去抖），见 §5.4。
+- `ui` 是**所有者自填的展示配置**，由管理台「界面」页写入（`PUT /api/v1/admin/settings/ui`）：
+  - `glass`：毛玻璃开关；`background_image`：http(s) 背景图（空=用 `theme.background_value`）；
+  - `custom_css` / `custom_js`：**原样发布到公开页**的注入内容，各 ≤ 8000 字符；
+    它们对所有访客可见，**不得放任何密钥**（写入侧有长度与控制字符校验）；
+  - `footer_text`：页脚一行自定义文字（≤ 120 字，空=默认 `© 年份 昵称`）；
+  - `pskreport`：PSK Reporter 展示位（`enabled` / `title` / `note` / `link`），关闭时前端不渲染；
+  - `visitor_card`：访客 IP 卡（`enabled` / `probe_url` 可选的外部回显服务）。
+  > 键名用 `link` 而不是 `url`：公开 payload 有一条「不得出现 `url` 键」的隐私不变量测试
+  > （防止误传浏览器 URL），因此所有者填写的公开外链统一叫 `link`。
 - `fields` 中**仅包含 `privacy = public` 的字段**；公开页不会出现 `memory_used_mb`、
   `keyboard_last_5m`、`keyboard_last_15m`、`last_user_input_at`、`keyboard_rate_kpm` 等 Private 字段。
 - `state_label` 由服务端按 `settings.status_labels["device.<state>"]` 生成，前端**不硬编码状态文案**。
@@ -438,6 +457,46 @@ GET /api/v1/public/devices
 - `privacy_mode` 是布尔值，便于轮询方区分「没有设备」与「隐私模式」。
 
 错误：`429`、`500`。
+
+### 5.2b 版本回报 `GET /api/v1/public/version` ✅
+
+部署后一条 curl 就能确认线上跑的是哪一版、哪个提交：
+
+```json
+{
+  "ok": true,
+  "name": "presence",
+  "version": "0.2.0",
+  "api": "v1",
+  "commit": "53c209a",
+  "built_at": "2026-12-12T09:00:00Z"
+}
+```
+
+- `version` 来自 `app/__init__.py::__version__`（唯一真源，`/openapi.json` 的 `info.version` 同源）；
+- `commit` / `built_at` 由镜像构建期注入（`PRESENCE_BUILD_COMMIT` / `PRESENCE_BUILD_TIME`，
+  离线部署包会把 `BUILD_INFO` 追加进 `.env`）；源码直跑时为 `null`，**不编造**；
+- `/healthz`、`/readyz` 也各带一个 `version` 字段（只含语义版本，不含 commit）。
+
+### 5.2c 访客自述 `GET /api/v1/public/whoami` ✅
+
+公开页「访客 IP 卡」用：只返回**请求者自己**的连入信息。
+
+```json
+{
+  "ok": true,
+  "ip": "203.0.113.9",
+  "device": { "type": "mobile", "os": "iOS", "browser": "Safari" },
+  "probe_url": ""
+}
+```
+
+- `ip` 取值顺序：`CF-Connecting-IP` → `X-Forwarded-For` 首段 → 直连地址；非法/取不到为 `null`；
+- `device.type` ∈ `desktop` / `mobile` / `tablet` / `bot` / `unknown`，`os` / `browser` 为粗粒度分类；
+  只做「你用什么设备在看」的展示，**不采集**版本号、语言、屏幕尺寸，也不落库；
+- **不做地理/运营商解析**（`agent.md` §6.1 红线）；
+- `probe_url` 是所有者可选配置的外部回显服务（如 `https://api.ip.sb/ip`），由**前端自行请求**，
+  后端不替访客访问第三方；为空则只显示服务端看到的 IP。
 
 ### 5.3 实时订阅（SSE）⬜ 未实现
 
@@ -744,10 +803,15 @@ POST /api/v1/admin/session
 响应 `200`：`{"settings": { ...全部设置组... }}`
 
 - 返回**代码默认值与数据库覆盖合并后**的完整设置。
-- 设置组：`profile`、`theme`、`status_labels`、`thresholds`、`retention`、`keyboard`、
-  `public_options`、`public_page`、`heartbeat`
-  （默认值见 `backend/app/db/seed.py::DEFAULT_SETTINGS`）。
+- 设置组：`profile`、`theme`、`ui`、`public_page`、`status_labels`、`thresholds`、`retention`、
+  `keyboard`、`public_options`、`heartbeat`（默认值见 `backend/app/db/seed.py::DEFAULT_SETTINGS`）。
   `public_page` 的字段语义见 §5.4 与 [13-admin-console.md](13-admin-console.md) §2.2。
+  - `ui`（公开页外观）：`glass` / `background_image` / `custom_css` / `custom_js` / `footer_text` /
+    `pskreport{enabled,title,note,link}` / `visitor_card{enabled,probe_url}`；
+    字符串上限：`custom_css`、`custom_js` ≤ 8000 字符（允许换行），`footer_text` ≤ 120，
+    外链字段必须是 http(s)；整组请求体 ≤ 32 KB，未知子键一律 422。
+  - `public_page`（刷新节拍）：`poll_seconds` / `debounce_enabled` / `debounce_seconds` /
+    `debounce_threshold_percent`。
 - 错误：`401`、`503`。
 
 #### PUT `/admin/settings/{key}`

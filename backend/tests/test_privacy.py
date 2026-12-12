@@ -345,4 +345,18 @@ def test_public_payload_has_no_forbidden_keys(client: TestClient, device: Device
         seq=16,
     ).status_code == 201
     payload = public_payload(client)
+    # `ui` 是所有者自己在管理台写的**展示配置**（样式、页脚文字、外链），不含任何设备数据，
+    # 因此单独按白名单断言；其余部分继续走「禁止键」不变量。
+    ui = payload.pop("ui", {})
     assert _walk_keys(payload).isdisjoint(PII_FORBIDDEN_KEYS)
+    assert set(ui) == {
+        "glass",
+        "background_image",
+        "custom_css",
+        "custom_js",
+        "footer_text",
+        "pskreport",
+        "visitor_card",
+    }
+    assert set(ui["pskreport"]) == {"enabled", "title", "note", "link"}
+    assert set(ui["visitor_card"]) == {"enabled", "probe_url"}

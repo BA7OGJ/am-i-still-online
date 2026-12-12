@@ -148,4 +148,24 @@ describe("admin api", () => {
       value: { show_app_name: false },
     });
   });
+
+  it("版本接口打到公开路径，且不带管理 Token", async () => {
+    const spy = mockFetch({
+      status: 200,
+      body: {
+        name: "presence",
+        version: "0.2.0",
+        api: "v1",
+        commit: "abc1234",
+        built_at: null,
+      },
+    });
+    const info = await createApi("secret-token").getVersion();
+    expect(info.version).toBe("0.2.0");
+    expect(info.commit).toBe("abc1234");
+    const call = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/public/version");
+    const headers = (call[1]?.headers ?? {}) as Record<string, string>;
+    expect(headers["Authorization"]).toBeUndefined();
+  });
 });

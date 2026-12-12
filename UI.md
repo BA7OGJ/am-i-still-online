@@ -71,7 +71,11 @@ frontend/
 │       │   ├── FieldsView.tsx # 键值管理（字段可接收性、三档隐私、ttl、最小间隔）
 │       │   └── SettingsView.tsx # 资料 / 主题 / 公开开关 / 键盘 / 阈值（只读）
 │       └── styles/admin.css   # 管理台专用样式（只 import tokens）
-└── tests/                     # vitest：公开页 44 例（含组件与请求层）
+├── components/Footer.tsx       # 单行页脚（隐私说明默认收起）
+│   ├── PskReport.tsx          # PSK Reporter 预留展示位
+│   └── VisitorCard.tsx        # 访客 IP 卡（/whoami）
+├── lib/{ui,inject,visitor}.ts  # 外观变量 / CSS·JS 注入 / 访客识别
+└── tests/                     # vitest：16 个文件 133 例（公开页 + 管理台）
 ```
 
 ---
@@ -93,7 +97,9 @@ frontend/
 
 **设计规则（当前「极简深色」方向的约束，改版时请遵守或整体推翻）：**
 
-1. 不用光晕、外发光、毛玻璃、渐变光斑 —— 结构靠「平面色 + 1px 描边 + 字重」表达；
+1. **默认**不用光晕、外发光、毛玻璃、渐变光斑 —— 结构靠「平面色 + 1px 描边 + 字重」表达；
+   例外：管理台「界面」页把 `ui.glass` 打开时，卡片改用 `backdrop-filter: blur(14px)` + 半透明底
+   （≤18px，且 `prefers-reduced-motion` 下不额外动画）；`ui.background_image` 可替换页面背景图。
 2. 数字一律 `font-variant-numeric: tabular-nums`（时间、百分比不跳动）；
 3. 状态色只做小面积点缀（一个 8px 圆点、一行标签文字），不做整块背景；
 4. 动效只保留必要过渡，且 `prefers-reduced-motion` 下全部关闭；
@@ -161,7 +167,7 @@ frontend/
 ```powershell
 cd presence\frontend
 npm run dev          # 公开页 http://127.0.0.1:5173 ，管理台 /admin.html
-npm test             # vitest（44 例）
+npm test             # vitest（133 例，16 文件）
 npm run typecheck    # tsc --noEmit
 npm run build        # 产出 dist/index.html + dist/admin.html
 ```
@@ -207,3 +213,24 @@ node node_modules\vite\bin\vite.js build
 - [ ] 公开页：刷新后结论、设备卡、断网横幅正常；隐私模式仍会清空 DOM
 - [ ] 管理台：Token 错误时提示「Token 不正确」；401 后自动退回登录
 - [ ] 手机宽度（≤640px）下两页都不横向滚动
+
+## 9. 外观配置与新增组件（2026-12-12，W14）
+
+公开页的外观不再写死：服务端 `GET /api/v1/public/presence` 多了一个 `ui` 字段，
+管理台「界面」页在线编辑（`PUT /api/v1/admin/settings/ui` 整组保存），下一次轮询生效。
+
+| 新增/改动 | 位置 | 作用 |
+|---|---|---|
+| `lib/ui.ts` | 把 `ui` 归一成 CSS 变量（`--glass-blur`、`--card-alpha`、`--bg-image`）并切根类 `glass` / `has-bg-image` | 改外观只改这里 + `global.css` |
+| `lib/inject.ts` | 自定义 CSS/JS 注入（`createElement` + `textContent`，内容变化才替换，空则移除） | 所有者脚本也算「展示配置」，失败不影响主体 |
+| `lib/visitor.ts` | 设备类型文案、外部探测 IP 解析（纯文本或 `{ip}`） | 供访客卡使用 |
+| `components/Footer.tsx` | 单行页脚：`© 年份 昵称`；`ui.footer_text` 可覆盖；隐私说明收进按钮 | 去掉了几段常驻文字 |
+| `components/PskReport.tsx` | PSK Reporter 展示位（`PskReportItem` 五个字段全可选） | 无数据时显示「数据待接入」占位 |
+| `components/VisitorCard.tsx` | 访客 IP / 设备类型 / 系统 / 浏览器；可选外部回显对比 | 只展示访客自己的信息，不落盘 |
+
+**管理台**：`views/Heartbeat.tsx`（总览心电图，尊重 reduced-motion）、`validation.ts`（URL/字数校验），
+`InterfaceView` 增加「外观 / 自定义代码 / PSK / 访客卡」四组，`SettingsView` 增加头像编辑与预览，
+总览底部增加 `服务端 v… · commit` 版本行（取自 `/api/v1/public/version`）。
+
+**改动前必读**：`ui.custom_css` / `ui.custom_js` 会**原样发布到公开页**，不得放任何密钥；
+后端只做长度（8000）与控制字符校验，安全性由「管理 Token + 站点层保护」保证。

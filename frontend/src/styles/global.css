@@ -1,6 +1,12 @@
 /* 布局与组件样式 —— 极简深色（所有者 2026-12-11 选定方向）。
-   原则：无光晕、无毛玻璃、无渐变光斑；用「平面色 + 1px 描边 + 字重层级」表达结构。
-   状态色只做小面积点缀（点、标签文字），不做发光。 */
+   原则：无光晕、无渐变光斑；用「平面色 + 1px 描边 + 字重层级」表达结构。
+   状态色只做小面积点缀（点、标签文字），不做发光。
+
+   两种表面模式共用下面这套规则：
+   - 默认（ui.glass=false）：平面色 + 1px 描边，和以前完全一致；
+   - 毛玻璃（ui.glass=true）：html.glass 把 --card 换成半透明色并加 backdrop-filter，
+     模糊半径取 --glass-blur（由 lib/ui.ts 写入，≤18px）。
+   背景图 / 主题背景也在这里：固定层只画一次，滚动时不重算（低端机友好）。 */
 
 * {
   box-sizing: border-box;
@@ -13,18 +19,57 @@ body {
   min-height: 100%;
 }
 
+html {
+  background-color: var(--bg-color);
+  overflow-x: hidden;
+}
+
 body {
   font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei",
     "Noto Sans CJK SC", sans-serif;
   font-size: 15px;
   line-height: 1.55;
   color: var(--text);
-  background: var(--bg-color);
+  /* 背景交给固定层绘制，body 保持透明，避免遮住 html::before/::after */
+  background: transparent;
   min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
-/* 极简版不再使用背景光斑与遮罩层；这两个类保留为无副作用占位，
+/* 背景层：图片 / 渐变 / 色块（cover + fixed 效果，但用 fixed 定位而非
+   background-attachment: fixed，避免 iOS 滚动时重绘整屏）。 */
+html::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background-color: var(--bg-color);
+  background-image: var(--bg-image);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+/* 暗化遮罩：只在所有者配置了背景图时启用，保证任何图片上文字都可读。
+   --bg-overlay 由主题下发（默认半透明深色）。 */
+html::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: transparent;
+  pointer-events: none;
+}
+
+html.has-bg-image::after {
+  background-color: var(--bg-overlay);
+  background-image: linear-gradient(180deg, rgba(6, 8, 12, 0.35), rgba(6, 8, 12, 0.6));
+}
+
+/* 极简版不再使用背景光斑；这两个类保留为无副作用占位，
    以免旧 HTML 结构残留时出现意外样式。 */
 .backdrop,
 .blob {
@@ -34,17 +79,34 @@ body {
 .container {
   max-width: 880px;
   margin: 0 auto;
-  padding: 56px 20px 72px;
+  /* 底部留出安全区，避免页脚后的主题按钮压到 iPhone 主屏横条上 */
+  padding: 56px 20px calc(16px + var(--safe-bottom));
 }
 
 /* ---------- 基础块 ---------- */
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--card);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-card);
   padding: 20px 22px;
-  box-shadow: none;
+  box-shadow: var(--shadow);
 }
+
+/* ---------- 毛玻璃模式（ui.glass=true） ---------- */
+html.glass {
+  --card: rgba(17, 20, 27, var(--card-alpha, 0.58));
+  --card-2: rgba(13, 15, 18, var(--card-alpha, 0.58));
+  --card-border: rgba(255, 255, 255, 0.1);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+html.glass .card,
+html.glass .contact,
+html.glass .banner {
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+}
+
 
 .label {
   font-size: 11px;
@@ -163,7 +225,7 @@ body {
   border: 1px solid var(--border);
   border-left: 2px solid var(--text-faint);
   border-radius: var(--radius-card);
-  background: var(--surface);
+  background: var(--card);
 }
 .contact .icon {
   font-size: 16px;
@@ -200,7 +262,7 @@ body {
   padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  background: var(--surface-2);
+  background: var(--card-2);
   font-size: 13px;
   color: var(--text-dim);
 }
@@ -369,7 +431,7 @@ body {
 .device.offline,
 .device.stale {
   opacity: 1;
-  background: var(--surface-2);
+  background: var(--card-2);
 }
 .device.offline .device-name,
 .device.stale .device-name {
@@ -415,10 +477,13 @@ body {
 /* ---------- 独立状态页（隐私模式 / 首屏失败） ---------- */
 .standalone {
   min-height: 100vh;
+  /* 移动端地址栏伸缩时用 dvh，避免底部被截断 */
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  padding-bottom: calc(24px + var(--safe-bottom));
 }
 .standalone .card {
   max-width: 420px;
@@ -500,18 +565,245 @@ body {
   border-style: dashed;
 }
 
+/* ---------- 页脚（单行、克制、居中） ---------- */
+.site-footer {
+  margin-top: 40px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  /* iPhone 底部安全区：不靠 body 撑，页脚自己留出内边距 */
+  padding-bottom: calc(12px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.footer-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.footer-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-privacy {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-faint);
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.footer-privacy:hover {
+  color: var(--text-dim);
+}
+
+.footer-privacy-panel {
+  max-width: 520px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ---------- PSK Reporter 展示位（预留） ---------- */
+.pskreport {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.psk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.psk-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.psk-open {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.psk-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.psk-note {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+.psk-empty {
+  font-size: 13px;
+  color: var(--text-faint);
+}
+.psk-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.psk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.psk-callsign {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psk-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 访客信息卡（比其它卡片更轻） ---------- */
+.visitor-card {
+  margin-top: 20px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.visitor-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.visitor-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.visitor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px 14px;
+}
+.visitor-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.visitor-item dt {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.visitor-item dd {
+  font-size: 13px;
+  color: var(--text-dim);
+  /* 长 IPv6 / 长 UA 名称不撑破卡片，也不产生横向滚动 */
+  overflow-wrap: anywhere;
+}
+.visitor-ip {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.visitor-note {
+  font-size: 11.5px;
+  color: var(--state-recent);
+}
+
 @media (max-width: 640px) {
   .container {
-    padding: 32px 16px 48px;
+    padding: 28px 16px calc(16px + var(--safe-bottom));
+  }
+  .card {
+    padding: 16px;
+  }
+  .hero {
+    padding: 20px 16px;
+    gap: 14px;
   }
   .presence-line {
-    font-size: 22px;
+    font-size: 20px;
   }
   .grid {
     grid-template-columns: 1fr;
   }
   .foreground .app-name {
     max-width: 40%;
+  }
+
+  /* 移动端：单行不换行，中间部分可省略；可点区域 ≥ 40px。 */
+  .site-footer {
+    margin-top: 28px;
+    font-size: 11.5px;
+  }
+  .footer-line {
+    gap: 8px;
+  }
+  .footer-privacy {
+    min-height: 40px;
+    min-width: 44px;
+    padding: 0 8px;
+  }
+  .theme-toggle {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .ghost {
+    min-height: 40px;
+    padding: 0 14px;
+  }
+  .swatch {
+    min-height: 40px;
+  }
+  .psk-open {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+
+  .psk-row {
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  }
+  .visitor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .presence-line {
+    font-size: 18px;
+  }
+  .footer-main {
+    max-width: 62vw;
   }
 }
 

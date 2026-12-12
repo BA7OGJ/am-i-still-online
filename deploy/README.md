@@ -124,6 +124,7 @@ sudo mkdir -p /srv/presence && sudo cp -r frontend/dist /srv/presence/
 cp .env.example .env && chmod 600 .env
 openssl rand -base64 48        # 输出就是 PRESENCE_ADMIN_TOKEN，手工填进 .env
 mkdir -p data && chown -R 10001:10001 data && chmod 700 data
+cat BUILD_INFO >> .env         # 版本回报：把打包时的 commit / 时间写进镜像（离线包才有）
 
 # 4) 起容器
 docker compose build
@@ -131,6 +132,7 @@ docker compose up -d
 docker compose ps                 # 等 STATUS 变成 healthy
 curl -fsS http://127.0.0.1:18080/healthz
 curl -fsS http://127.0.0.1:18080/readyz
+curl -fsS http://127.0.0.1:18080/api/v1/public/version   # 确认部署的是哪个提交
 
 # 5) 站点
 sudo cp deploy/openresty/presence.conf /etc/openresty/conf.d/presence.conf

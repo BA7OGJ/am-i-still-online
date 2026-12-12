@@ -146,6 +146,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         # 变化小于该百分比时视为抖动，直接忽略（0 表示只要变化就上屏）。
         "debounce_threshold_percent": 3,
     },
+    # 公开页外观与「可注入」配置（管理台「界面」页在线可改）。
+    # 警告：custom_css / custom_js 会**原样发布到公开页**，只应放样式与展示脚本，
+    # 绝不能放任何密钥或隐私数据 —— 它们对所有访客可见。
+    "ui": {
+        "glass": False,
+        "background_image": "",
+        "custom_css": "",
+        "custom_js": "",
+        "footer_text": "",
+        "pskreport": {"enabled": False, "title": "PSK Reporter", "note": "", "link": ""},
+        "visitor_card": {"enabled": True, "probe_url": ""},
+    },
 }
 
 

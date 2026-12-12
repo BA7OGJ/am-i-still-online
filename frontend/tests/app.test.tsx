@@ -29,7 +29,9 @@ describe("App", () => {
     expect(await screen.findByText("很可能正在使用设备")).toBeTruthy();
     expect(screen.getByText("Windows 主机")).toBeTruthy();
     expect(screen.getByText("手机")).toBeTruthy();
-    expect(screen.getByText(/数据由设备主动上报/)).toBeTruthy();
+    // 页脚默认只有一行（© 年份 昵称），隐私说明默认收起。
+    expect(document.querySelector(".footer-main")?.textContent).toMatch(/^© \d{4} 森林$/);
+    expect(document.querySelector(".footer-privacy-panel")).toBeNull();
     // 时间轴在阶段 3 返回 null，不应渲染区块标题。
     expect(screen.queryByText("近期活动")).toBeNull();
     expect(document.querySelectorAll(".device")).toHaveLength(3);

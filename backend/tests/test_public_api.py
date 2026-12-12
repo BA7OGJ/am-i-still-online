@@ -52,6 +52,7 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
         "devices",
         "timeline",
         "theme",
+        "ui",
         "updated_at",
     }
     assert payload["theme"]["accent"].startswith("#")
@@ -61,6 +62,17 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
     assert payload["presence"]["manual"] is None
     assert payload["timeline"] is None
     assert payload["updated_at"] > 0
+
+    # 外观配置默认值（本轮新增）：毛玻璃关、无背景图、无注入、PSK 关、访客卡开。
+    assert payload["ui"] == {
+        "glass": False,
+        "background_image": "",
+        "custom_css": "",
+        "custom_js": "",
+        "footer_text": "",
+        "pskreport": {"enabled": False, "title": "PSK Reporter", "note": "", "link": ""},
+        "visitor_card": {"enabled": True, "probe_url": ""},
+    }
 
     # 刷新/去抖默认值：15 秒轮询、8 秒去抖、3% 阈值。
     assert payload["page"] == {
@@ -180,10 +192,15 @@ def test_unknown_field_never_leaks_to_public(client: TestClient, device: DeviceA
 
 
 def test_health_endpoints(client: TestClient) -> None:
-    assert client.get("/healthz").json() == {"status": "ok"}
+    health = client.get("/healthz").json()
+    assert health["status"] == "ok"
+    assert health["version"]
+    assert set(health) == {"status", "version"}
     ready = client.get("/readyz")
     assert ready.status_code == 200
-    assert ready.json() == {"status": "ok", "db": "ok"}
+    body = ready.json()
+    assert body["status"] == "ok" and body["db"] == "ok"
+    assert body["version"]
 
 
 def test_error_shape_contains_request_id(client: TestClient, device: DeviceAuth) -> None:
@@ -249,3 +266,78 @@ def test_privacy_payload_keeps_page_beat(client: TestClient, db: Session) -> Non
     assert payload["privacy_mode"] is True
     assert payload["devices"] == []
     assert payload["page"]["poll_seconds"] == 15
+
+
+# ------------------------------------------------------------ 版本回报 / 访客识别
+
+
+def test_public_version_reports_build(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setenv("PRESENCE_BUILD_COMMIT", "53c209a")
+    monkeypatch.setenv("PRESENCE_BUILD_TIME", "2026-12-12T09:00:00Z")
+    body = client.get("/api/v1/public/version").json()
+    assert body["ok"] is True
+    assert body["name"] == "presence"
+    assert body["api"] == "v1"
+    assert body["version"]
+    assert body["commit"] == "53c209a"
+    assert body["built_at"] == "2026-12-12T09:00:00Z"
+    assert set(body) == {"ok", "name", "version", "api", "commit", "built_at"}
+
+
+def test_public_version_hides_unset_build_info(client: TestClient, monkeypatch) -> None:
+    monkeypatch.delenv("PRESENCE_BUILD_COMMIT", raising=False)
+    monkeypatch.delenv("PRESENCE_BUILD_TIME", raising=False)
+    body = client.get("/api/v1/public/version").json()
+    assert body["commit"] is None and body["built_at"] is None
+
+
+def test_whoami_prefers_cloudflare_header(client: TestClient) -> None:
+    body = client.get(
+        "/api/v1/public/whoami",
+        headers={
+            "CF-Connecting-IP": "203.0.113.9",
+            "X-Forwarded-For": "198.51.100.7, 10.0.0.1",
+            "User-Agent": (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                "Mobile/15E148 Safari/604.1"
+            ),
+        },
+    ).json()
+    assert body["ok"] is True
+    assert body["ip"] == "203.0.113.9"
+    assert body["device"] == {"type": "mobile", "os": "iOS", "browser": "Safari"}
+    assert body["probe_url"] == ""
+
+
+def test_whoami_falls_back_to_forwarded_for(client: TestClient) -> None:
+    body = client.get(
+        "/api/v1/public/whoami",
+        headers={"X-Forwarded-For": "198.51.100.7, 10.0.0.1"},
+    ).json()
+    assert body["ip"] == "198.51.100.7"
+
+
+def test_whoami_rejects_garbage_ip(client: TestClient) -> None:
+    body = client.get(
+        "/api/v1/public/whoami", headers={"CF-Connecting-IP": "not-an-ip"}
+    ).json()
+    assert body["ip"] in {None, "127.0.0.1", "testclient"}
+
+
+def test_whoami_device_classification(client: TestClient) -> None:
+    cases = {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/120.0": "Edge",
+        "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) Safari/604.1": "Safari",
+        "Googlebot/2.1 (+http://www.google.com/bot.html)": "unknown",
+    }
+    for ua, browser in cases.items():
+        body = client.get("/api/v1/public/whoami", headers={"User-Agent": ua}).json()
+        if "Googlebot" in ua:
+            assert body["device"]["type"] == "bot"
+        else:
+            assert body["device"]["browser"] == browser
+    tablet = client.get(
+        "/api/v1/public/whoami",
+        headers={"User-Agent": "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)"},
+    ).json()
+    assert tablet["device"]["type"] == "tablet"

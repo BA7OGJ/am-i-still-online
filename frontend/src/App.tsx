@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 
 import { isPrivacyPayload } from "./api/types";
 import { DeviceCard } from "./components/DeviceCard";
+import { Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
 import { PrivacyNotice } from "./components/PrivacyNotice";
+import { PskReport } from "./components/PskReport";
 import { StatusBanner } from "./components/StatusBanner";
 import { ThemePanel } from "./components/ThemePanel";
 import { Timeline } from "./components/Timeline";
+import { VisitorCard } from "./components/VisitorCard";
 import { DisplayDebouncer, debounceConfig } from "./lib/debounce";
+import { applyCustomCss, applyCustomJs } from "./lib/inject";
+import { applyUiSurface, resolveUi } from "./lib/ui";
 import { POLL_INTERVAL_MS, clampPollMs, usePresence } from "./hooks/usePresence";
 import { applyPreset, applyTheme, presetById } from "./lib/theme";
 
@@ -67,13 +72,24 @@ export function App() {
     };
   }, []);
 
+  // 外观配置：缺失/旧版后端时给安全默认值；ui 对象不变就不重新解析。
+  const ui = useMemo(() => resolveUi(shown?.ui), [shown?.ui]);
+
   useEffect(() => {
     applyTheme(shown?.theme ?? payload?.theme);
     const preset = presetById(override);
     if (preset !== null) {
       applyPreset(preset);
     }
-  }, [payload, shown, override]);
+    // 毛玻璃 / 背景图覆盖：写在主题之后，保证 ui.background_image 优先。
+    applyUiSurface(ui);
+  }, [payload, shown, override, ui]);
+
+  // 自定义 CSS/JS：只在公开页应用一次；内容变化才替换，空内容移除。
+  useEffect(() => {
+    applyCustomCss(ui.custom_css);
+    applyCustomJs(ui.custom_js);
+  }, [ui]);
 
   const chooseTheme = useCallback((presetId: string | null) => {
     setOverride(presetId);
@@ -138,11 +154,19 @@ export function App() {
 
       <Timeline events={shown.timeline} />
 
-      <footer>
-        数据由设备主动上报 · 粗粒度推断，不代表一定能看到消息
-        <br />
-        不采集输入内容、位置或 Wi-Fi 名称；窗口标题须经本地清洗后才可能展示
-      </footer>
+      {/* PSK Reporter 展示位：仅所有者开启时渲染，位置在设备卡片之后、页脚之前。 */}
+      {ui.pskreport.enabled ? (
+        <PskReport
+          title={ui.pskreport.title}
+          note={ui.pskreport.note}
+          link={ui.pskreport.link}
+        />
+      ) : null}
+
+      {/* 访客信息卡：只展示访客自己的信息，放在页脚之上。 */}
+      {ui.visitor_card.enabled ? <VisitorCard probeUrl={ui.visitor_card.probe_url} /> : null}
+
+      <Footer footerText={ui.footer_text} nickname={shown.profile.nickname} />
 
       <ThemePanel value={override} onChange={chooseTheme} />
     </main>
