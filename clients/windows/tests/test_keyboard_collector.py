@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import fields
-from datetime import date
+from datetime import date, datetime, time
 from pathlib import Path
 
 from presence_client_core.config import ClientConfig
@@ -17,6 +18,7 @@ from presence_win.collectors.keyboard import (
     build_keyboard_collectors,
     default_source_path,
     parse_daily_total,
+    read_sqlite_total,
 )
 
 TODAY = date(2026, 12, 12)
@@ -116,6 +118,105 @@ def test_parse_result_carries_no_key_names() -> None:
     assert "Password-Should-Never-Leak" not in repr(reading)
     assert "Code.exe" not in repr(reading)
     assert [field.name for field in fields(reading)] == ["total", "reason"]
+
+
+# ------------------------------------------------------- SQLite 版（v1.0.2 安装包）
+def _make_sqlite(path: Path, *, buckets: list[tuple[int, int]], marker: str = "SECRET-KEY") -> Path:
+    """造一个与 KeyStats v1.0.2 同结构的库：counts 里放可识别的假「逐键数据」。"""
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute(
+            "CREATE TABLE minute_buckets ("
+            " bucket_start_utc INTEGER PRIMARY KEY CHECK(bucket_start_utc % 60 = 0),"
+            " keymap_version INTEGER NOT NULL,"
+            " counts BLOB NOT NULL,"
+            " total_count INTEGER NOT NULL CHECK(total_count >= 0),"
+            " updated_at_utc INTEGER NOT NULL)"
+        )
+        for bucket, total in buckets:
+            connection.execute(
+                "INSERT INTO minute_buckets VALUES (?, 1, ?, ?, ?)",
+                (bucket, marker.encode(), total, bucket + 30),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+def _midnight_epoch(*, days_ago: int = 0) -> int:
+    base = datetime.combine(TODAY, time.min).timestamp()
+    return int(base) - days_ago * 86400
+
+
+def test_sqlite_reads_today_total_only(tmp_path: Path) -> None:
+    path = _make_sqlite(
+        tmp_path / "key-stats.db",
+        buckets=[(_midnight_epoch(), 40), (_midnight_epoch() + 60, 12)],
+    )
+    reading = read_sqlite_total(path, today=TODAY)
+    assert reading.available is True
+    assert reading.total == 52
+
+
+def test_sqlite_excludes_previous_days(tmp_path: Path) -> None:
+    path = _make_sqlite(
+        tmp_path / "key-stats.db",
+        buckets=[(_midnight_epoch(days_ago=1), 900), (_midnight_epoch(), 7)],
+    )
+    assert read_sqlite_total(path, today=TODAY).total == 7
+
+
+def test_sqlite_result_carries_no_key_data(tmp_path: Path) -> None:
+    """隐私断言：SQL 只 select 聚合列，逐键 BLOB 不可能出现在结果里。"""
+    path = _make_sqlite(
+        tmp_path / "key-stats.db",
+        buckets=[(_midnight_epoch(), 5)],
+        marker="PASSWORD-SHOULD-NEVER-LEAK",
+    )
+    reading = read_sqlite_total(path, today=TODAY)
+    assert reading.total == 5
+    assert "PASSWORD-SHOULD-NEVER-LEAK" not in repr(reading)
+    assert [field.name for field in fields(reading)] == ["total", "reason"]
+
+
+def test_sqlite_wrong_schema_is_unavailable(tmp_path: Path) -> None:
+    path = tmp_path / "other.db"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE something_else (x INTEGER)")
+    connection.commit()
+    connection.close()
+    reading = read_sqlite_total(path, today=TODAY)
+    assert reading.available is False
+    assert "结构" in (reading.reason or "")
+
+
+def test_sqlite_unreadable_file_is_unavailable(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"not a sqlite file")
+    reading = read_sqlite_total(broken, today=TODAY)
+    assert reading.available is False
+
+
+def test_source_auto_detects_sqlite_by_suffix(tmp_path: Path) -> None:
+    path = _make_sqlite(tmp_path / "key-stats.db", buckets=[(_midnight_epoch(), 33)])
+    source = KeyStatsTotalSource(path, clock=_Clock(), today=lambda: TODAY)
+    assert source.read().total == 33
+
+
+def test_source_accepts_data_directory(tmp_path: Path) -> None:
+    """把 KeyStats 的 Data 目录配进 source_path 也能工作。"""
+    _make_sqlite(tmp_path / "key-stats.db", buckets=[(_midnight_epoch(), 21)])
+    source = KeyStatsTotalSource(tmp_path, clock=_Clock(), today=lambda: TODAY)
+    assert source.read().total == 21
+
+
+def test_source_handles_path_with_spaces(tmp_path: Path) -> None:
+    folder = tmp_path / "KeyStats v1.0.2"
+    folder.mkdir()
+    _make_sqlite(folder / "key-stats.db", buckets=[(_midnight_epoch(), 9)])
+    source = KeyStatsTotalSource(folder / "key-stats.db", clock=_Clock(), today=lambda: TODAY)
+    assert source.read().total == 9
 
 
 # ------------------------------------------------------------- 数据来源（只读）

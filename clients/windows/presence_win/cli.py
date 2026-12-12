@@ -104,8 +104,8 @@ show_window_title: false
 
 keyboard:
   enabled: false
-  # 累计计数来源（docs/11 §2）：keystats = 只读 KeyStats 数据文件；
-  # http = 本地回环接收端；both = 两者都用。
+  # 累计计数来源（docs/11 §2）：keystats = 只读 KeyStats 数据；http = 本地回环接收端。
+  # keystats 支持两种发行版：v1.0.2 的 <安装目录>\Data\key-stats.db，或 demo 版的 daily_stats.json。
   source: keystats
   source_path: '%LOCALAPPDATA%\\KeyStats\\daily_stats.json'
   # 一分钟内累计敲击 ≥ 该值即判定为「活跃」（默认 50）。

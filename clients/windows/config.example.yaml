@@ -62,10 +62,12 @@ show_unmapped_name: false
 # 输出到服务端只有两个值：keyboard_active（布尔，窗口内是否活跃）与 keyboard_rate_kpm（浮点，次/分钟）。
 keyboard:
   enabled: false
-  # 计数来源：http = 外部软件 POST 到本机回环接收端；keystats = 只读 KeyStats 数据文件；both = 两者都用。
+  # 计数来源：http = 外部软件 POST 到本机回环接收端；keystats = 只读 KeyStats 数据；both = 两者都用。
   source: keystats
-  # KeyStats 数据文件（只读）。source 含 keystats 时生效；留空则用默认路径。
-  # 该文件里还有逐键次数与分应用统计，客户端在解析阶段就丢弃，只取 date 与 keyPresses。
+  # KeyStats 数据位置（只读）。两种发行版都支持，按路径自动识别：
+  #   SQLite 版（v1.0.2 安装包）→ '<安装目录>\Data\key-stats.db'（也可只写 Data 目录）
+  #   JSON 版（demo 源码）      → '%LOCALAPPDATA%\KeyStats\daily_stats.json'
+  # 该数据里还有逐键次数与分应用统计，客户端只取「当日累计敲击总数」，其余在读取时丢弃。
   source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
   # 一分钟内累计敲击 ≥ 该值即判定为「活跃」（默认 50）。
   active_threshold_per_minute: 50

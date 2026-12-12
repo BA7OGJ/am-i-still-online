@@ -14,7 +14,7 @@
 | 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成并通过测试 |
 | 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建 |
 | 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
-| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **106 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
+| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **114 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
 | 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端两个字段 + 配置 GUI | ✅ 完成并通过测试（**实机待验**，见 W12） |
 | 阶段 3 · Linux 客户端 | `linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
 | 阶段 3 · 集成与交付物 | 配置示例、`.env.example`、README、验收报告、docs 同步 | ✅ **完成**（交付物齐全；实机验收与部署属阶段 5） |
@@ -186,12 +186,12 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 > 下列只剩「需要外部条件」或「需要所有者决定」的事项。
 
 1. **实机验收（只能所有者做）**：VS Code 前台识别、锁屏 ≤10 秒、常驻内存 < 60 MB / 空闲 CPU < 1%、无管理员权限运行；另有 `dwOperStatus=5` 的链路判定与 `Win+L` 实际行为需真机复验。
-   **W12 新增两条**：① 真实 KeyStats 运行时公开页 1 分钟内变「活跃」、停手后回落；② 跨天后第一分钟显示未知（等新基线）而不是 0。
+   **W12 新增两条**：① 真实 KeyStats 运行时公开页 1 分钟内变「活跃」、停手后回落 —— ✅ **已验（见 W12「实机联调」）**；② 跨天后第一分钟显示未知（等新基线）而不是 0 —— ⏸ 待 0 点后复验。
 2. **联调覆盖不全**：Windows 端已做过一轮真实联调（`run --once`、断网入队、恢复补传、409/200 实测）；
    仍未压测 429 限流与 5xx 退避，`docs/17` §2.5、§2.7 的联调细项也未逐条勾。
 3. **B1**：管理接口仍用 `PRESENCE_ADMIN_TOKEN`（阶段 4 换密码登录）—— 待所有者接受。
-4. **D2 已关闭（2026-12-12）**：键盘统计软件确定为 KeyStats，方式 B（只读累计计数文件）已实现；
-   实机验收见 §5 第 1 条同类要求（公开页 1 分钟内变活跃、跨天不报 0）。
+4. **D2 已关闭（2026-12-12）**：键盘统计软件确定为 KeyStats；**实测安装版 v1.0.2 用 SQLite**
+   （`Data\key-stats.db`），demo 源码版用 JSON，两种形态都已接入并实机验证；跨天复验待做。
 5. **D3**：`max_backfill` 语义对齐（文档写"丢弃"，实现是"留在队列继续补"）—— 改文档还是改实现？
 6. **D4**：`clients/windows` 未把 `presence-client-core` 声明为依赖，实机需 `PYTHONPATH`；是否改成本地路径依赖？
 7. **上报通道形态未定**：是否把 `heartbeat/fields/offline/keyboard` 合并为单一 `POST /api/v1/report`（所有者 2026-12-11 选择"先不定"，故本轮零改动）。
@@ -427,6 +427,29 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W13 · 部署交付物（容器环境契约）—— 🟡 文件已就绪，待服务器验证（2026-12-12）
+
+所有者准备在服务器上开容器，本轮给出「可接受的配置环境」并落成文件（都在仓库里）：
+
+| 文件 | 作用 |
+|---|---|
+| `docker-compose.yml` | 项目名固定 `presence`；单服务 `api`；端口 `127.0.0.1:${PRESENCE_API_PORT:-18080}`（**不对外**）；`./data` 唯一持久卷；非 root、`read_only`、`cap_drop: ALL`、`no-new-privileges`；内存 256m / 0.5 核；json-file 日志 3×10m；healthcheck 打 `/readyz` |
+| `backend/Dockerfile` | `python:3.12-slim`；源码树放 `/app`（启动迁移要按 `parents[2]` 找 `alembic.ini`，装进 site-packages 会找不到）；uid 10001；`uvicorn --proxy-headers --forwarded-allow-ips "*"`（端口只发布在回环，XFF 才可信，按 IP 限流才准） |
+| `backend/.dockerignore` | 排除 `.venv`、测试数据、缓存、`tests/` |
+| `deploy/openresty/presence.conf` | 只新增站点文件：`127.0.0.1:8080` 监听；`real_ip_header CF-Connecting-IP`（拿访客真实 IP）；安全响应头；`/` 静态 + `/assets/` 长缓存（用 `expires` 而非 `add_header`，避免丢掉 server 级安全头）；`/api/` 与 `/api/v1/admin/` 反代到 `127.0.0.1:18080`；管理台留 IP 白名单位置；`client_max_body_size 16k` 与服务端一致 |
+| `deploy/openresty/presence-zones.conf` | **可选**反代层限流区（须在 http 块，放 `conf.d/`；主配置不 include 时**不要**为它改全局配置） |
+| `deploy/README.md` | 环境契约：宿主机要求、目录布局、环境变量表、端口/卷契约、预检清单、上线步骤、验收、备份/升级/回滚、明确不做的 5 条、待确认 3 个问题 |
+| `docs/15` | 顶部加指针，声明与 `deploy/README.md` 冲突时以后者为准 |
+
+**未验证（本机没有 Docker / OpenResty）**：镜像未在本机 `docker build`，站点文件未在本机
+`openresty -t`。服务器上必须按 `deploy/README.md` §6/§7 先跑预检再 `docker compose build`
+与 `openresty -t`，任一步报错把输出发我。
+
+**待所有者回答**：① OpenResty 是宿主进程还是容器（决定 `proxy_pass` 用回环还是容器网络别名）；
+② 主配置是否 include `conf.d/*.conf`（决定反代层限流能否用）；③ 域名/隧道名与管理台保护方式。
+
+---
+
 ### W12 · 键盘状态接入（KeyStats 累计计数 → 布尔值 + 浮点数）—— ✅ 完成（2026-12-12）
 
 **所有者要求（本轮红线）**
@@ -439,18 +462,21 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 6. Windows 端做一个**配置 GUI**（交子智能体 `kbd-gui` 完成）；
 7. 不动 `linux/`，中文注释文档，隐私红线不放宽。
 
-**数据来源（只读，方式 B）**
+**数据来源（只读，方式 B）—— 实机发现两种发行版，都支持**
 
-KeyStats 的 `daily_stats.json` 字段 | 处理
----|---
-`date` | 保留（必须等于今天，否则判不可用）
-`keyPresses` | 保留（当日累计敲击总数，唯一计数来源）
-`keyPressCounts`（逐键次数） | **解析阶段丢弃**
-`appStats`（分应用统计） | **解析阶段丢弃**
-其它（鼠标距离/点击…） | 不使用
+所有者机器上装的是 **KeyStats v1.0.2 安装包**（`I:\KeyStats-V1.0.2-full-win-x64\`），
+它**不用 JSON，而是 SQLite**（`Data\key-stats.db`，WAL 模式）；demo 源码那套才是 `daily_stats.json`。
+本轮据此把数据源做成**按路径自动识别**，两种形态都能接：
 
-`json.loads(..., object_pairs_hook=...)` 只让两个标量进入内存，逐键结构在构造对象之前就被丢弃
-（不是"读了不用"，是**根本没有对象**）；纯只读打开，不锁不写，> 4 MB 判不可用。
+形态 | 数据位置 | 只读的内容
+---|---|---
+SQLite（v1.0.2，实机） | `<安装目录>\Data\key-stats.db` | `minute_buckets.total_count` 当日求和
+JSON（demo 源码） | `%LOCALAPPDATA%\KeyStats\daily_stats.json` | `date` + `keyPresses`
+
+SQLite 版逐键次数存在 `counts` BLOB 里，本项目只执行一条 SQL（只出现聚合列）：
+`SELECT COALESCE(SUM(total_count),0) FROM minute_buckets WHERE bucket_start_utc >= <今天0点>`；
+连接 `mode=ro` 只读打开，不写、不 checkpoint。JSON 版用 `object_pairs_hook` 在解析阶段丢弃逐键结构。
+两种形态都只提供「累计总量」，因此「一分钟内几下」仍是采样差值（`keyboard_counter`）。
 
 **core 的「记录部分」（新模块 `core/presence_client_core/keyboard_counter.py`）**
 
@@ -506,9 +532,30 @@ GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处）
 - core：`keyboard_counter.py`（新）、`config.py`、`client.py`、`tests/test_keyboard_counter.py`（新）、`tests/test_config.py`
 - windows：`collectors/keyboard.py`（新）、`collectors/__init__.py`、`runtime.py`、`config.example.yaml`、
   `keyboard_settings.py`（新）、`gui.py`（新）、`cli.py`、`tests/test_keyboard_collector.py`（新）、`tests/test_keyboard_settings.py`（新）
+  —— 其中 `collectors/keyboard.py` 在实机联调后**追加 SQLite 数据源**（`read_sqlite_total` + 按路径自动识别）
 - backend：`db/seed.py`、`ingest/values.py`、`analysis/engine.py`、`tests/test_ingest.py`、`tests/test_analysis_engine.py`
 - frontend：`lib/format.ts`、`components/DeviceCard.tsx`、`tests/format.test.ts`
 - docs：`06`、`07`、`09`、`11`；本文件
+
+**实机联调（2026-12-12 14:41，所有者真机敲击，一次成功）**
+
+本地起真实服务端（`127.0.0.1:8000`）+ 真实客户端（采集间隔 5 秒、阈值临时降到 20/分钟），
+所有者按提示连续敲键盘，观测器同步记录两边：
+
+```text
+14:40:54  KeyStats 今日累计=4328  | 服务端 active=false  rate=0
+14:41:14  累计=4346  (+18)        | 服务端 active=false  rate=18     ← KeyStats 首次落盘
+14:41:54  累计=4499  (+153)       | 服务端 active=true   rate=171    ← 越过阈值
+14:42:14  累计=4521               | 服务端 active=true   rate=175
+14:42:54  累计=4521               | 服务端 active=true   rate=22     ← 敲击滑出 60 秒窗口
+14:43:14  累计=4521               | 服务端 active=false  rate=0
+```
+
+- 公开接口 `GET /api/v1/public/presence`：设备 `state=active`、`keyboard_active=true`，
+  总体 `likely_active / 很可能正在使用设备`（与 `docs/07` 的 ACTIVE 证据规则一致）；
+- `keyboard_rate_kpm` 在库里是 private（公开接口不出现），值随窗口滑动 0 → 18 → 171 → 22 → 0；
+- 端到端延迟 ≈ **几十秒**（取决于 KeyStats 落盘节奏；本次约 30–40 秒），停止敲击后约 1 分钟回落；
+- 说明：本次为便于演示把 `active_threshold_per_minute` 设为 **20**（代码默认仍是 50）。
 
 **回归（同一台机、同一时段）**
 
@@ -517,7 +564,7 @@ GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处）
 | `backend/` | **173 passed**（167 → +6）；`ruff` 全绿；`mypy app` 33 files no issues |
 | `frontend/` | **59 passed**（58 → +1）；`tsc --noEmit` 通过；`vite build` 双入口成功 |
 | `clients/core/` | **110 passed**（82 → +28）；`ruff` 全绿 |
-| `clients/windows/` | **106 passed**（65 → +41）；`ruff` 全绿 |
+| `clients/windows/` | **114 passed**（65 → +49）；`ruff` 全绿 |
 | `linux/` | **零改动**（另一条线） |
 
 **真实链路冒烟（本地，合成数据）**：喂 0/13/26/39/52 五个采样（间隔 15 秒）→
@@ -532,10 +579,14 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 
 **未完成 / 待所有者**
 
-- ⏸ 实机：真实 KeyStats 运行时，公开页 1 分钟内变「活跃」、停手后回落；
-- ⏸ 实机：跨天后第一分钟显示未知（等新基线），不报 0；
+- ✅ **实机已验（2026-12-12 14:41）**：真实 KeyStats（v1.0.2，SQLite）运行时，敲击后约 30–40 秒
+  服务端出现 `keyboard_active=true`、`rate=171`，公开页转 `active / 正在使用`，停手约 1 分钟回落
+  （明细见本节「实机联调」）；
+- ⏸ 实机：跨天后第一分钟显示未知（等新基线），不报 0（需等到 0 点后复验）；
 - 已知取舍：KeyStats 未运行时（今天已写过数据但不再增长）速率会趋近 0 → 判「不活跃」。
   这是"唯一能看到的事实"，不是伪造；若需要更强语义，下一轮可加「KeyStats 进程存在性」检查。
+- 说明：KeyStats 落盘有节奏（本次首次落盘比敲击晚约 30 秒），所以「活跃」会比真实敲击稍有延迟；
+  若所有者希望更快，可缩短 `collect_interval_seconds`（已经是 5 秒），但**客户端无法快于对方的写库**。
 
 ---
 
@@ -619,7 +670,7 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 | backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **173 passed** / 全绿 / 33 files no issues |
 | frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **59 passed** / 通过 / 双入口 |
 | core | `..\.venv\Scripts\python -m pytest` | **110 passed** |
-| windows | `..\.venv\Scripts\python -m pytest`（`PYTHONPATH=..\core`） | **106 passed** |
+| windows | `..\.venv\Scripts\python -m pytest`（`PYTHONPATH=..\core`） | **114 passed** |
 | linux | `..\.venv\Scripts\python -m pytest` | 156 用例（Windows 上 2 条 `0600` 断言不适用） |
 
 ### 10.3 三条候选路径（按建议顺序）

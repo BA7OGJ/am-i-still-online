@@ -1,5 +1,10 @@
 # 15 — 部署方案
 
+> **已落地的可执行版本见 [`deploy/README.md`](../deploy/README.md)**：
+> 仓库根新增 `docker-compose.yml`、`backend/Dockerfile`、`backend/.dockerignore`、
+> `deploy/openresty/presence.conf`、`deploy/openresty/presence-zones.conf`。
+> 本文件仍是设计依据；两者冲突时以 `deploy/README.md`（更新、且与代码一致）为准。
+
 ## 1. 前提与约束
 
 | 项 | 现状 |

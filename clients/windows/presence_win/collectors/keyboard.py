@@ -1,14 +1,19 @@
 """键盘活动接入：只读外部软件的**当日累计敲击总次数**（docs/11 §2 方式 B）。
 
-数据来源：KeyStats 的 ``daily_stats.json``（``%LOCALAPPDATA%\\KeyStats\\``）。
-本项目**不安装键盘钩子**，也不读取任何按键名称、字符或序列，只取两个标量：
+本项目**不安装键盘钩子**，也不读取任何按键名称、字符或序列。实测 KeyStats 有两种数据形态，
+本模块都支持（按 ``source_path`` 自动识别）：
 
-- ``date``：用来确认这份数据是**今天**的（不是今天 → 判定为不可用）；
-- ``keyPresses``：当日累计敲击总次数（单调递增，跨天重置）。
+| 形态 | 数据源 | 只取的列/键 |
+|---|---|---|
+| JSON（demo 源码版本） | ``%LOCALAPPDATA%\\KeyStats\\daily_stats.json`` | ``keyPresses`` |
+| SQLite（v1.0.2 安装包） | ``<安装目录>\\Data\\key-stats.db`` | ``total_count`` |
 
-隐私处理：KeyStats 的数据文件里还有 ``keyPressCounts``（逐键次数）与 ``appStats``
-（分应用统计）。本模块在 ``json`` 解析阶段就用 ``object_pairs_hook`` 把它们**丢弃**，
-只让 ``date`` / ``keyPresses`` 进入内存，因此逐键信息既不落内存也不进日志。
+隐私处理：
+
+- JSON：``json.loads(..., object_pairs_hook=...)`` 只让两个标量进入内存，
+  ``keyPressCounts`` / ``appStats`` 在构造对象之前就被丢弃；
+- SQLite：SQL 里只出现聚合列 ``total_count``，承载逐键计数的 ``counts`` BLOB
+  永远不被 select；连接以 ``mode=ro`` 只读打开，不写、不 checkpoint。
 
 输出（由 :class:`~presence_client_core.keyboard_counter.KeyboardActivityTracker` 计算）：
 
@@ -23,12 +28,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +45,23 @@ from presence_client_core.models import Collector, CollectResult
 
 from .guard import collect_guard
 
-# KeyStats 默认数据文件（Windows：%LOCALAPPDATA%\KeyStats\daily_stats.json）。
+# KeyStats 两种发行版的数据位置（都用只读方式）：
+# - JSON 版（demo 源码 / 部分版本）：%LOCALAPPDATA%\KeyStats\daily_stats.json，字段 keyPresses；
+# - SQLite 版（v1.0.2 安装包，实测）：<安装目录>\Data\key-stats.db，表 minute_buckets.total_count。
 DEFAULT_SOURCE_PATH = r"%LOCALAPPDATA%\KeyStats\daily_stats.json"
+DEFAULT_SQLITE_PATH = r"%LOCALAPPDATA%\KeyStats\key-stats.db"
+SQLITE_SUFFIXES = frozenset({".db", ".sqlite", ".sqlite3"})
+SQLITE_FILENAME = "key-stats.db"
 # 只读上限：正常文件 < 100 KB；超过这个体积直接判为不可用，避免把异常文件读进内存。
 MAX_FILE_BYTES = 4 * 1024 * 1024
 # 同一次采集循环里两个采集器共用一次文件读取。
 READ_CACHE_SECONDS = 2.0
 # 解析时只保留这两个键，其余（含逐键计数、分应用统计）在解析阶段丢弃。
 _KEPT_KEYS = frozenset({"date", "keyPresses"})
+# 只取聚合列；`counts`（逐键次数的 BLOB）永远不出现在 SQL 里。
+_SQLITE_TOTAL_SQL = (
+    "SELECT COALESCE(SUM(total_count), 0) FROM minute_buckets WHERE bucket_start_utc >= ?"
+)
 
 Clock = Callable[[], float]
 
@@ -63,11 +79,34 @@ class TotalReading:
 
 
 def default_source_path() -> Path:
-    """KeyStats 数据文件的默认位置（不依赖配置）。"""
+    """KeyStats 数据文件的默认位置（不依赖配置）。
+
+    优先返回 JSON 版路径；若它不存在而 SQLite 版存在，则返回 SQLite 路径。
+    """
     local_appdata = os.environ.get("LOCALAPPDATA")
     if local_appdata:
-        return Path(local_appdata) / "KeyStats" / "daily_stats.json"
-    return Path.home() / "AppData" / "Local" / "KeyStats" / "daily_stats.json"
+        base = Path(local_appdata) / "KeyStats"
+    else:
+        base = Path.home() / "AppData" / "Local" / "KeyStats"
+    json_path = base / "daily_stats.json"
+    sqlite_path = base / SQLITE_FILENAME
+    if not json_path.exists() and sqlite_path.exists():
+        return sqlite_path
+    return json_path
+
+
+def _is_sqlite_path(path: Path) -> bool:
+    """判断数据源是不是 SQLite（按扩展名，或指向包含 key-stats.db 的目录）。"""
+    if path.is_dir():
+        return (path / SQLITE_FILENAME).exists()
+    return path.suffix.lower() in SQLITE_SUFFIXES
+
+
+def _resolve_sqlite_file(path: Path) -> Path:
+    """允许把 ``Data`` 目录直接配进 source_path。"""
+    if path.is_dir():
+        return path / SQLITE_FILENAME
+    return path
 
 
 def _keep_only_total(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any]:
@@ -150,18 +189,56 @@ class KeyStatsTotalSource:
 
     # ------------------------------------------------------------------ 内部
     def _read_uncached(self) -> TotalReading:
+        path = self._path
+        if _is_sqlite_path(path):
+            return read_sqlite_total(_resolve_sqlite_file(path), today=self._today())
         try:
-            size = self._path.stat().st_size
+            size = path.stat().st_size
         except OSError:
             return TotalReading(None, "未找到 KeyStats 数据文件")
         if size > MAX_FILE_BYTES:
             return TotalReading(None, "KeyStats 数据文件过大")
         try:
-            raw = self._path.read_bytes()
+            raw = path.read_bytes()
         except OSError:
             # 外部软件可能正在替换文件（写 .tmp 再 Replace），下一次采集再试。
             return TotalReading(None, "KeyStats 数据文件暂时不可读")
         return parse_daily_total(raw, today=self._today())
+
+
+def _sqlite_uri(path: Path) -> str:
+    """只读 URI；只转义会破坏 URI 的字符，保留盘符与空格。"""
+    raw = path.as_posix().replace("%", "%25").replace("?", "%3f").replace("#", "%23")
+    return f"file:{raw}?mode=ro"
+
+
+def read_sqlite_total(path: Path, *, today: date) -> TotalReading:
+    """从 KeyStats 的 SQLite 数据里只取「今天累计敲击次数」。
+
+    隐私：SQL 里**只有** ``minute_buckets.total_count``（聚合列），
+    承载逐键计数的 ``counts`` BLOB 永远不会被 select，也就不会进入本进程内存。
+    连接以 ``mode=ro`` 只读打开（WAL 模式读只读连接由 SQLite 支持），
+    不会写入、不会 checkpoint、不会改变对方的数据文件。
+    """
+    midnight = int(datetime.combine(today, datetime.min.time()).timestamp())
+    try:
+        connection = sqlite3.connect(_sqlite_uri(path), uri=True, timeout=3.0)
+    except sqlite3.Error:
+        return TotalReading(None, "KeyStats 数据库无法打开")
+    try:
+        row = connection.execute(_SQLITE_TOTAL_SQL, (midnight,)).fetchone()
+    except sqlite3.Error:
+        # 表不存在 / 结构不符（版本差异）：明确不可用，不要瞎猜。
+        return TotalReading(None, "KeyStats 数据库结构不符")
+    finally:
+        with contextlib.suppress(sqlite3.Error):
+            connection.close()
+    if not row:
+        return TotalReading(None, "KeyStats 数据库没有当日数据")
+    value = row[0]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return TotalReading(None, "累计计数非法")
+    return TotalReading(value)
 
 
 class _KeyboardActivityCollector:
