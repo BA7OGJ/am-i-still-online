@@ -1,0 +1,114 @@
+"""本地任务入口（跨平台，替代 Makefile）。
+
+用法：
+    python scripts/dev.py test        # 跑四套测试 + 静态检查（能跑多少跑多少）
+    python scripts/dev.py build       # 构建前端产物到 frontend/dist
+    python scripts/dev.py bundle      # 打离线部署包到 ../deploy-out
+    python scripts/dev.py check       # 只做静态检查（ruff / tsc / mypy）
+
+为什么不用 Makefile：本项目主要在 Windows 上开发与推送，`make` 不保证存在；
+这里只用标准库，Windows / Linux 行为一致。
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> int:
+    print(f"\n$ ({cwd.relative_to(ROOT)}) {' '.join(argv)}")
+    merged = {**os.environ, **(env or {})}
+    return subprocess.call(argv, cwd=cwd, env=merged)
+
+
+def _venv_python(*parts: str) -> str | None:
+    """优先用仓库内的虚拟环境解释器；找不到就返回 None（跳过该项）。"""
+    candidate = ROOT.joinpath(*parts, ".venv", "Scripts", "python.exe")
+    if candidate.exists():
+        return str(candidate)
+    unix = ROOT.joinpath(*parts, ".venv", "bin", "python")
+    return str(unix) if unix.exists() else None
+
+
+def cmd_test() -> int:
+    failures: list[str] = []
+    backend_py = _venv_python("backend")
+    if backend_py:
+        if _run([backend_py, "-m", "pytest", "-q"], ROOT / "backend") != 0:
+            failures.append("backend/pytest")
+        if _run([backend_py, "-m", "ruff", "check", "."], ROOT / "backend") != 0:
+            failures.append("backend/ruff")
+    else:
+        print("跳过 backend：未找到 backend/.venv")
+
+    core_py = _venv_python("clients")
+    if core_py:
+        for name in ("core", "windows", "linux"):
+            cwd = ROOT / "clients" / name
+            env = {"PYTHONPATH": str(ROOT / "clients" / "core")}
+            if _run([core_py, "-m", "pytest", "-q"], cwd, env) != 0:
+                failures.append(f"clients/{name}/pytest")
+            if _run([backend_py or core_py, "-m", "ruff", "check", "."], cwd) != 0:
+                failures.append(f"clients/{name}/ruff")
+    else:
+        print("跳过 clients：未找到 clients/.venv")
+
+    node = shutil.which("node")
+    if node:
+        fe = ROOT / "frontend"
+        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], fe) != 0:
+            failures.append("frontend/tsc")
+        if _run([node, "node_modules/vitest/vitest.mjs", "run"], fe) != 0:
+            failures.append("frontend/vitest")
+    else:
+        print("跳过 frontend：PATH 里没有 node")
+
+    print("\n" + ("全部通过" if not failures else "失败项：" + ", ".join(failures)))
+    return 0 if not failures else 1
+
+
+def cmd_build() -> int:
+    node = shutil.which("node")
+    if not node:
+        print("PATH 里没有 node，无法构建前端")
+        return 1
+    return _run([node, "node_modules/vite/bin/vite.js", "build"], ROOT / "frontend")
+
+
+def cmd_bundle() -> int:
+    py = _venv_python("clients") or sys.executable
+    return _run([py, "scripts/make_deploy_bundle.py", "--out", str(ROOT.parent / "deploy-out")], ROOT)
+
+
+def cmd_check() -> int:
+    failures: list[str] = []
+    backend_py = _venv_python("backend")
+    if backend_py:
+        if _run([backend_py, "-m", "ruff", "check", "."], ROOT / "backend") != 0:
+            failures.append("backend/ruff")
+        if _run([backend_py, "-m", "mypy", "app"], ROOT / "backend") != 0:
+            failures.append("backend/mypy")
+    node = shutil.which("node")
+    if node:
+        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], ROOT / "frontend") != 0:
+            failures.append("frontend/tsc")
+    print("\n" + ("静态检查通过" if not failures else "失败项：" + ", ".join(failures)))
+    return 0 if not failures else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="背包本地任务入口")
+    parser.add_argument("task", choices=["test", "build", "bundle", "check"])
+    args = parser.parse_args()
+    return {"test": cmd_test, "build": cmd_build, "bundle": cmd_bundle, "check": cmd_check}[args.task]()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

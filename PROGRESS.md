@@ -16,7 +16,7 @@
 | 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
 | 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **114 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
 | 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端两个字段 + 配置 GUI | ✅ 完成并通过测试（**实机待验**，见 W12） |
-| 阶段 3 · Linux 客户端 | `linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
+| 阶段 3 · Linux 客户端 | `clients/linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
 | 阶段 3 · 集成与交付物 | 配置示例、`.env.example`、README、验收报告、docs 同步 | ✅ **完成**（交付物齐全；实机验收与部署属阶段 5） |
 
 **本轮可交付**：键盘状态接入（KeyStats 文件方式）—— 客户端只读当日累计敲击数，本地输出
@@ -152,7 +152,7 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 | `ruff check .` | All checks passed |
 
 - 27 个源文件：`presence_win/`（`win32` / `runtime` / `cli` / `credentials` / `tray` / `autostart` + `collectors/` 9 个）、`tests/` 6 个文件、`launcher.py`（打包预留入口）、`pyproject.toml`、`config.example.yaml`。
-- 逐项验收在 [`ACCEPTANCE-stage3.md`](ACCEPTANCE-stage3.md) §4：`docs/17` §2.5 共 11 项 → **8 ✅ / 2 ⚠️ / 1 ⏸**；与 `docs/09` 的 9 条偏差汇总在 §4.3。
+- 逐项验收在 [`docs/20-acceptance-stage3.md`](docs/20-acceptance-stage3.md) §4：`docs/17` §2.5 共 11 项 → **8 ✅ / 2 ⚠️ / 1 ⏸**；与 `docs/09` 的 9 条偏差汇总在 §4.3。
 - 本轮修掉 2 个真缺陷：`launcher.py` 首行 `E501`；**`init --help` 直接崩溃**（argparse 对 help 串做 `%` 格式化，裸 `%APPDATA%` 触发 `ValueError`），已加 4 个 `--help` 回归用例（测试 57 → 61）。
 
 ---
@@ -238,7 +238,7 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 
 ### W4 · 验收报告 §4 + README Windows 段 —— ✅ 已完成（2026-12-11）
 
-- `presence/ACCEPTANCE-stage3.md`：新增 §4（4.1 文件清单 27 个源文件 / 4.2 实跑结果 / 4.3 与 `docs/09` 的 **9 条偏差** / 4.4 `docs/17` §2.5 **逐项 8 ✅ 2 ⚠️ 1 ⏸** / 4.5 六条未覆盖项）；§2.5 改为汇总表并指向 §4.4；§1 套件表填实测；§6 新增待决 **D3**（`max_backfill` 语义）、**D4**（core 未声明为依赖）。
+- `presence/docs/20-acceptance-stage3.md`：新增 §4（4.1 文件清单 27 个源文件 / 4.2 实跑结果 / 4.3 与 `docs/09` 的 **9 条偏差** / 4.4 `docs/17` §2.5 **逐项 8 ✅ 2 ⚠️ 1 ⏸** / 4.5 六条未覆盖项）；§2.5 改为汇总表并指向 §4.4；§1 套件表填实测；§6 新增待决 **D3**（`max_backfill` 语义）、**D4**（core 未声明为依赖）。
 - `presence/README.md`：第 3 步 Windows 段按**实际 CLI** 重写（`init|run|status|autostart`、`run --once`、`status` 在未 init 时退出码 1 属正常、`init` 为参数式无交互），测试表 Windows 行填 **61 passed**。
 - **核对时抓到 2 个真缺陷**（都已修）：`launcher.py` 首行 `E501`；`init --help` 因 help 串裸 `%APPDATA%` 触发 argparse `ValueError` 崩溃，补 4 个 `--help` 回归用例（57 → 61）。
 - **验收达成**：两处命令照抄可跑（`init --help` 已实跑验证输出正常）；报告无占位文字。
@@ -306,7 +306,7 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 | `frontend/src/admin/styles/admin.css` | 管理台样式（只 `@import` tokens） |
 | `frontend/vite.config.ts` | `rollupOptions.input` 双入口；产物 `dist/index.html` + `dist/admin.html` |
 | `backend/app/api/routes_admin.py` | 新增 `GET /api/v1/admin/session`（Token 探针 + `capabilities` 能力探测） |
-| `presence/UI.md` | **UI 定制说明**：技术栈、目录、设计令牌、6 类定制路径、部署、自查清单 |
+| `presence/docs/19-ui-guide.md` | **UI 定制说明**：技术栈、目录、设计令牌、6 类定制路径、部署、自查清单 |
 | `frontend/tests/admin-api.test.ts` | 5 个契约测试（Bearer、URL、401/网络错误归一、整组设置语义） |
 
 **解耦边界**：公开页只读 `/api/v1/public/*`，管理台只调 `/api/v1/admin/*`；
@@ -328,7 +328,7 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 | 依赖错误 | `pyproject.toml` 去掉 **未被使用的 `psutil`**（core 源码零 psutil 引用，平台端各自声明） |
 | dev extras | 补 `ruff==0.17.7`（与两个平台端一致） |
 | 元数据 | 补 `readme` / `license` / `classifiers` / `keywords`；版本改为 `dynamic = ["version"]` 读取 `__version__`，消除两处重复 |
-| 新增 | `clients/core/README.md`：职责表、**5 条硬约束**、安装与测试、被谁引用 |
+| 新增 | `clients/clients/core/README.md`：职责表、**5 条硬约束**、安装与测试、被谁引用 |
 
 **修掉两个运行问题**
 
@@ -365,26 +365,23 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 | `%VAR%` | 仅 Windows 展开 | 两个平台都展开 |
 | `$VAR` / `${VAR}` | 仅 POSIX 展开 | 两个平台都展开 |
 
-core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
+core 因此升到 **0.1.2**（见 `clients/core/CHANGELOG.md`）。
 
-**布局映射**（已写入本地 `README.md` 末尾）：
+**布局**（2026-12-12 规整后，见 W16）：
 
-| 本地 `clients/core` | 仓库 `core/` |
-|---|---|
-| 本地 `clients/linux` | 仓库 `linux/`（远端为准，本地已同步到最新） |
-| 本地 `clients/windows` | 仓库 `clients/windows/` |
-
-`clients/windows/pyproject.toml` 的 `pythonpath` 改成 `["../core", "../../core"]`，两种布局都能跑。
+本地工作副本与仓库**同名同层**，不再有 `core/` ↔ `clients/core` 这种映射；
+`clients/{core,windows,linux,android}` 四端同级，`clients/windows/pyproject.toml` 的
+`pythonpath` 已收敛为单一路径 `["../core"]`。
 
 **linux/ 零改动**：`.gitattributes` 声明 `linux/** -text`（连换行都不归一化），
 推送前后 `git rev-parse origin/main:linux` 均为 `86afa023…d216790` —— 字节级未变。
 
 **推送内容**：160 files changed / +22814 −74；仓库 193 个文件。
-`backend/`、`frontend/`、`docs/`、`config/`、`demo/`、`clients/windows/`、验收报告与进度记录一次接入；
+`backend/`、`frontend/`、`docs/`、（已删除的 `config/`）、（已删除的 `demo/`）、`clients/windows/`、验收报告与进度记录一次接入；
 `README.md` 合并远端 Linux 自述（四项采集 + 挂起/关机信号 + 安装脚本）与全项目说明。
 
 **校验**（在推送树 `presence-push/` 内跑，即仓库真实布局）：
-`core/` **82 passed** · `linux/` **156 用例**（Windows 上 2 条 `0600` 断言不适用）·
+`clients/core/` **82 passed** · `clients/linux/` **156 用例**（Windows 上 2 条 `0600` 断言不适用）·
 `clients/windows/` **65 passed** · 工作区干净、无 `.venv`/`data`/`dist` 混入。
 
 **遗留**：本地 `presence/` 仍未 `git init`（布局与仓库差一层 `clients/`，需要重排才能一一对应）；
@@ -401,8 +398,8 @@ core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
 | `281023b` | Linux 字段契约对齐：`battery_charging` → `charging`；新增 `power_mode` 字段（enum，public，ttl 300）；前端 `ComputerBody`/`format.ts` 增补电量、充电、网络、电源模式展示 |
 | `c43218f` | 管理台「键值」页 + `GET/PATCH/DELETE /api/v1/admin/fields`（三档隐私 public/private/**hidden 停用**、ttl、最小间隔；内置字段只能停用、自定义字段可删除）；**移除 `gpu_percent`**，seed 增加清理已删除内置字段的逻辑 |
 
-**本地同步**（映射到本地布局）：`core/` 无变化（仍 0.1.2）；`backend/`、`frontend/`、`docs/` 直接镜像；
-`linux/` → `clients/linux`；`config/`、`demo/`、`agent.md`、`UI.md`、`ACCEPTANCE-stage3.md`、忽略文件同步；
+**本地同步**（映射到本地布局）：`clients/core/` 无变化（仍 0.1.2）；`backend/`、`frontend/`、`docs/` 直接镜像；
+`clients/linux/` → `clients/linux`；（已删除的 `config/`）、（已删除的 `demo/`）、`agent.md`、`docs/19-ui-guide.md`、`docs/20-acceptance-stage3.md`、忽略文件同步；
 `README.md` 换成仓库版并附「本地工作目录说明」；`PROGRESS.md` 保留本文件 W10 段（远端版本没有它）。
 
 **发现并修复 1 处不兼容**（交子智能体 `sync-adapter`）：
@@ -413,7 +410,7 @@ core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
   仍返回本次 DELETE 的命中行数。
 
 **文档补齐**：`docs/09` v0.5（gpu 行改为「服务端已移除」，说明 `UNSUPPORTED_MODULES`）、
-`docs/06` 示例注释与变更记录、`UI.md`（管理台 4 个 tab、`FieldsView` 作为新增面板模板、`.adm-table`）。
+`docs/06` 示例注释与变更记录、`docs/19-ui-guide.md`（管理台 4 个 tab、`FieldsView` 作为新增面板模板、`.adm-table`）。
 
 **实库验证**（起真实服务端后检查 `data/presence.db`）：`gpu_percent` 的定义与取值**已自动清理**，
 `power_mode` 已种入，字段数 19；`GET /api/v1/admin/fields` 正常返回。
@@ -421,9 +418,59 @@ core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
 **回归**：backend **167 passed**（mypy 零错误、ruff 全绿）· frontend **58 passed**（tsc 通过、双入口构建成功）·
 core **82 passed** · windows **65 passed** · linux **156 用例**（Windows 上 2 条 `0600` 断言不适用）。
 
-**已推送**：适配结果 + 本记录共 5 个文件（`routes_admin.py`、`docs/06`、`docs/09`、`UI.md`、`PROGRESS.md`）
+**已推送**：适配结果 + 本记录共 5 个文件（`routes_admin.py`、`docs/06`、`docs/09`、`docs/19-ui-guide.md`、`PROGRESS.md`）
 已推送到 `origin/main`，提交 **`2fedb2e`**（`c43218f..2fedb2e`，快进，无强推）。
-推送后核验：`origin/main:linux` 树哈希 `a17aee0c…a687` 推送前后一致（`linux/` 零改动）。
+推送后核验：`origin/main:linux` 树哈希 `a17aee0c…a687` 推送前后一致（`clients/linux/` 零改动）。
+
+---
+
+### W16 · 目录规整（客户端四端同级、清死目录、文档规范化）—— ✅ 完成（2026-12-12）
+
+**背景**：所有者问「这个目录规范吗」。诊断结论是主干没问题（monorepo 分层清晰、测试跟包、
+构建产物零入库），但有三处是两次决策叠加留下的债：客户端三种放法、`config/` 死目录、`demo/` 原型遗留。
+所有者拍板：**linux 也要和 core/windows 待在一起**，demo 删掉。
+
+**结构变更（全部 `git mv`，保留历史）**
+
+| 变更 | 说明 |
+|---|---|
+| `core/` → `clients/core/` | 共享核心与三端客户端同级 |
+| `linux/` → `clients/linux/` | 另一条开发线的目录，**这次动了，必须通知对方** |
+| 删除 `config/` | 全仓库无代码读取（grep `presence.example.yaml`/`PRESENCE_CONFIG` 零命中），是规划遗留 |
+| 删除 `demo/` | 29 KB 单文件静态原型，深色老版、无任何引用，已被 `frontend/` 取代 |
+| `UI.md` → `docs/19-ui-guide.md` | 纳入 00–20 编号体系 |
+| `ACCEPTANCE-stage3.md` → `docs/20-acceptance-stage3.md` | 同上 |
+| 新增 `scripts/dev.py` | `test` / `build` / `bundle` / `check` 四个任务；**不引入 make**（Windows 上没有） |
+
+**连带修掉的技术债**
+
+- `clients/windows/pyproject.toml`：`pythonpath = ["../core", "../../core"]`（用双路径兼容目录不对称）
+  → **`["../core"]`**；
+- `clients/linux/pyproject.toml` 的注释同步（路径恰好不变）；
+- 本地工作副本与仓库布局**现在完全一致**，`PROGRESS` 的映射表、`README` 的「本地 ↔ 仓库」章节都改成同名同层。
+
+**文档规范化（本轮一并做）**
+
+- `README.md`：目录树重写（四端同级、docs 00–20、api/clients 子目录、19/20 新位置），
+  明确「顶层只放必需且高频的东西」，并记录删掉的两个目录；
+- `docs/00`：索引补 19/20 两行（标注原路径），路径说明改为「本地与仓库同名同层」；
+- `docs/03`、`docs/10`、`docs/18`、`docs/api/README`、`clients/android/README`、`agent.md`：
+  所有 `core/`、`linux/` 表述改为 `clients/core/`、`clients/linux/`。
+
+**回归（新布局下）**
+
+| 套件 | 结果 |
+|---|---|
+| `backend/` | **219 passed** |
+| `clients/core/` | **150 passed** |
+| `clients/windows/` | **119 passed** |
+| `clients/linux/` | **184 passed / 2 failed / 2 skipped**（失败为 Windows 环境差异：两例断言文件权限 0600，改动前同样失败，与本次结构无关） |
+| `frontend/` | **182 passed**、`tsc` 通过、构建成功 |
+
+**风险与后续**
+
+- `clients/linux/` 属另一条开发线，它下次 pull/push 前必须知道路径已变（否则会重新建出根目录 `linux/`）；
+- `scripts/dev.py` 的 `test` 任务在 Linux 上会自动跳过不存在的 venv，需实机再验一次调用。
 
 ---
 
@@ -474,12 +521,12 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 | `frontend/` | **182 passed / 19 文件**（133 → +49）；`tsc --noEmit` 通过；双入口构建成功（主 CSS 12.38 kB / 管理 JS 52.65 kB，gzip 15.57） |
 | `clients/core/` | **150 passed**（110 → +40）；`ruff` 全绿 |
 | `clients/windows/` | **119 passed**（106 → +13）；`ruff` 全绿 |
-| `linux/` | 零改动 |
+| `clients/linux/` | 零改动 |
 
 **未做 / 待确认**
 
 - 公开页与管理台的「主题」编辑入口有两处（界面页配色 / 设置页主题），本轮已共用同一份 payload 逻辑，**要不要只保留一处**等所有者决定；
-- `custom_css` 想覆盖 `--accent` 这类变量需要 `!important`（服务端/预设写在 `<html>` 内联样式上），已写进 `UI.md §5.7`；
+- `custom_css` 想覆盖 `--accent` 这类变量需要 `!important`（服务端/预设写在 `<html>` 内联样式上），已写进 `docs/19-ui-guide.md §5.7`；
 - 规则触发只改了文案，**没做**「按规则换卡片颜色」（`tone` 目前只透传、前端未用于配色）；
 - 实机验证待做：解锁后敲 1 分钟，看 `keyboard_avg_kpm` 结算与「奋笔疾书/干不动一点」是否按阈值切换。
 
@@ -542,7 +589,7 @@ clients/windows/frontend/docs/deploy/scripts + 根文件），之后所有改动
 | `frontend/` | **133 passed / 16 文件**（73 → +60）；`tsc --noEmit` 通过；双入口构建成功（主 JS 24.05 kB gzip 8.77、管理 JS 39.78 kB gzip 12.34） |
 | `clients/core/` | 未改动（沿用 110 passed 基线） |
 | `clients/windows/` | 未改动（沿用 114 passed 基线） |
-| `linux/` | 只镜像上游，未改动 |
+| `clients/linux/` | 只镜像上游，未改动 |
 
 **未做 / 已知限制**
 
@@ -586,7 +633,7 @@ clients/windows/frontend/docs/deploy/scripts + 根文件），之后所有改动
 4. 浮点数 = 每分钟敲击速率；
 5. 修改 core 的「记录部分」，并把这两个数接入服务端；
 6. Windows 端做一个**配置 GUI**（交子智能体 `kbd-gui` 完成）；
-7. 不动 `linux/`，中文注释文档，隐私红线不放宽。
+7. 不动 `clients/linux/`，中文注释文档，隐私红线不放宽。
 
 **数据来源（只读，方式 B）—— 实机发现两种发行版，都支持**
 
@@ -604,7 +651,7 @@ SQLite 版逐键次数存在 `counts` BLOB 里，本项目只执行一条 SQL（
 连接 `mode=ro` 只读打开，不写、不 checkpoint。JSON 版用 `object_pairs_hook` 在解析阶段丢弃逐键结构。
 两种形态都只提供「累计总量」，因此「一分钟内几下」仍是采样差值（`keyboard_counter`）。
 
-**core 的「记录部分」（新模块 `core/presence_client_core/keyboard_counter.py`）**
+**core 的「记录部分」（新模块 `clients/core/presence_client_core/keyboard_counter.py`）**
 
 累计值没有事件流，因此按采样差值算窗口：每 10–15 秒读一次累计值 → 取「不晚于 now−窗口」的
 最后一个样本作参考 → `窗口内次数 = 当前 − 参考`，`kpm = 次数 × 60 / 实际跨度`，
@@ -691,7 +738,7 @@ GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处）
 | `frontend/` | **59 passed**（58 → +1）；`tsc --noEmit` 通过；`vite build` 双入口成功 |
 | `clients/core/` | **110 passed**（82 → +28）；`ruff` 全绿 |
 | `clients/windows/` | **114 passed**（65 → +49）；`ruff` 全绿 |
-| `linux/` | **零改动**（另一条线） |
+| `clients/linux/` | **零改动**（另一条线） |
 
 **真实链路冒烟（本地，合成数据）**：喂 0/13/26/39/52 五个采样（间隔 15 秒）→
 前 4 次均为 `unavailable/None`（窗口未跑满），第 60 秒得到
@@ -701,7 +748,7 @@ GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处）
 **已推送**：本记录与 33 个文件（26 改 + 7 新）已推送到 `origin/main`，提交 **`83a6f11`**
 （`e2c45c8..83a6f11`，快进，无强推）。推送前在**仓库布局**（工作副本 `presence-push/`）复跑：
 backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:linux` 树哈希
-`a17aee0c…a687` 推送前后一致（`linux/` 零改动）；暂存区无 Token、`.env`、venv 或缓存文件。
+`a17aee0c…a687` 推送前后一致（`clients/linux/` 零改动）；暂存区无 Token、`.env`、venv 或缓存文件。
 
 **未完成 / 待所有者**
 
@@ -718,16 +765,16 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 
 ### N2 · Linux 客户端 `clients/linux/` —— ⏸ 暂缓（D-L1）
 
-- 已完成 30 个文件、**49 passed / ruff 全绿**，详见 `presence/clients/linux/HANDOFF.md` 与 `docs/10` 顶部状态头。
+- 已完成 30 个文件、**49 passed / ruff 全绿**，详见 `presence/clients/clients/linux/HANDOFF.md` 与 `docs/10` 顶部状态头。
 - 恢复时第 1 步：按 `HANDOFF.md` §3 补 8 个测试文件（conftest 假件已就绪），基线 49 passed。
 
 ### N3 · 集成与交付物 —— 大部分已完成
 
-- ✅ `presence/config/presence.example.yaml`（已校验与 `DEFAULT_SETTINGS` 键完全一致）
+- ✅ `presence/（已删除的 config/presence.example.yaml）`（已校验与 `DEFAULT_SETTINGS` 键完全一致）
 - ✅ `presence/.env.example`（逐条标注阶段 3 已实现 / 阶段 4-5 规划）
 - ✅ `presence/README.md`（启动三步、测试命令、隐私边界摘要）
 - ✅ `docs/` 同步：04 / 05 / 06 / 08 / 09 / 10 已更新并加变更记录；09 本轮按 W3 完成。
-- ✅ `presence/ACCEPTANCE-stage3.md`（含 §4 Windows 逐项与 §4.5 未覆盖项）
+- ✅ `presence/docs/20-acceptance-stage3.md`（含 §4 Windows 逐项与 §4.5 未覆盖项）
 
 ### N4 · 可选（若时间允许）
 
@@ -829,7 +876,7 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 先读这三份，不要凭记忆：
 - presence/PROGRESS.md —— 尤其 §1 状态表、§5 未解决问题、§10 交接
 - presence/agent.md —— 阶段划分与隐私红线（最高优先级）
-- presence/UI.md —— 前端技术栈与定制方式
+- presence/docs/19-ui-guide.md —— 前端技术栈与定制方式
 
 当前事实：
 - 阶段 3 全部完成：backend 173 / frontend 59 / core 110 / windows 105 / linux 156 用例
@@ -851,7 +898,7 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 1. 改动完必须跑受影响套件的测试，**把数字写回 `PROGRESS.md`**；
 2. 决策变化写进 §2 / §4，不要只留在对话里；
 3. 推送走 `presence-push`，提交前确认 `git diff --cached -- linux/` 为空；
-4. `linux/` 是另一条开发线，任何情况下不覆盖。
+4. `clients/linux/` 是另一条开发线，任何情况下不覆盖。
 
 ---
 

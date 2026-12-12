@@ -1,7 +1,7 @@
 # 客户端接入契约（Windows / Linux / Android）
 
 > 本文件是**所有设备接入口的唯一权威契约**。Windows 客户端（`clients/windows/`）、
-> Linux 客户端（`linux/`）与未来 Android 客户端（`clients/android/`）都按本文件接入；
+> Linux 客户端（`clients/linux/`）与未来 Android 客户端（`clients/android/`）都按本文件接入；
 > 各端的实现差异只允许出现在「采集什么」（字段子集）与「怎么调度」，**不允许**在
 > 鉴权头、`seq` 语义、上报端点、字段注册表、`null` 语义上各自发明一套。
 >
@@ -127,7 +127,7 @@ Content-Type: application/json
 - 每次心跳/字段响应的 `server_time` 可用于校时：`offset = server_time - local_time`。
 - `|offset| > 60` 秒时，客户端在后续 `observed_at` 上加偏移；`|offset| > 120` 秒时
   应**暂停上报**并等待系统时钟同步（否则会被防重放直接 `401`）。
-  参考实现：`core/presence_client_core/uploader.py::Clock`。
+  参考实现：`clients/core/presence_client_core/uploader.py::Clock`。
 
 ### 3.4 请求体上限
 
@@ -299,7 +299,7 @@ X-Nonce: 0123456789abcdef
 权威注册表见 [05-api-spec.md §7](../05-api-spec.md#7-字段-registry21-个内置键)。下表只表示
 「各端**当前实现**采集哪些」；✅ = 正常上报，○ = 可选/按配置，— = 不上报。
 Linux 客户端已把采集范围收缩为四项状态 `uptime_seconds` / `battery_percent` / `charging` /
-`power_mode`，外加 `online`（见 `linux/HANDOFF.md`）；CPU/内存/前台等不再采集。
+`power_mode`，外加 `online`（见 `clients/linux/HANDOFF.md`）；CPU/内存/前台等不再采集。
 
 | 字段键 | Windows | Linux | Android（预留） | 备注 |
 |---|---|---|---|---|
@@ -351,7 +351,7 @@ Android 的完整字段子集、必报/可选与降级规则见 [android.md](and
 | 500 | `internal_error` | 未预期错误 | 按网络错误指数退避 |
 | 503 | `unavailable` | 存储故障或管理接口未启用 | 指数退避重试 |
 
-### 8.3 退避建议（与 `core/presence_client_core/client.py` 一致）
+### 8.3 退避建议（与 `clients/core/presence_client_core/client.py` 一致）
 
 - 网络错误 / 5xx / 503：指数退避 `5s → 10s → 30s → 60s → 300s`（封顶），**保留队列项**。
 - 401：立即停止上报（`auth_failed`），等待人工更新 Token；不要用旧 Token 刷。
@@ -414,7 +414,7 @@ show_window_title: false
 
 补充：
 
-- 本地脱敏（`core/presence_client_core/sanitizer.py`）与服务端二次校验**同时**存在；
+- 本地脱敏（`clients/core/presence_client_core/sanitizer.py`）与服务端二次校验**同时**存在；
   不能因为服务端会校验就省掉本地清洗。
 - `privacy=private` 的字段仍会落库，只是不对外输出；不要把「私有」误解为「不采集」。
 - 文档、工单、测试数据只用**合成数据**（示例设备名、示例 Token 占位符），不得复制真实环境值。

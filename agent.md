@@ -176,8 +176,7 @@ presence/
 ├── frontend/               # Preact 公开页与管理后台
 ├── clients/
 │   ├── windows/            # Windows 客户端
-│   └── linux/              # Linux 客户端
-├── config/                 # presence.yaml 等批量配置（不含 Token）
+│   └── linux/              # Linux 客户端（与 core/windows/android 同级）
 ├── data/                   # SQLite 数据（卷挂载，不入库）
 ├── backups/                # 备份（不入库）
 ├── scripts/                # 备份、审计、哈希密码等脚本

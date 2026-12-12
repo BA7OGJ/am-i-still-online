@@ -204,7 +204,7 @@ PII_FORBIDDEN_KEYS = {"ssid", "bssid", "path", "url", "title", "window_title",
 
 ## 14. 安全测试清单（阶段 5 执行）
 
-> **阶段 3 已自动化覆盖**的条目见下方括注（测试文件在 `backend/tests/`、`core/tests/`、
+> **阶段 3 已自动化覆盖**的条目见下方括注（测试文件在 `backend/tests/`、`clients/core/tests/`、
 > `frontend/tests/`）；其余依赖真实部署环境，留阶段 5。
 
 - [ ] Private/Hidden 字段在公开 REST/SSE 中均不出现（自动化测试） → ✅ 阶段 3：`test_privacy.py`、`test_privacy_serializer.py`、`test_public_api.py`（SSE 待阶段 4）
@@ -214,7 +214,7 @@ PII_FORBIDDEN_KEYS = {"ssid", "bssid", "path", "url", "title", "window_title",
 - [ ] Token 撤销后立即 401 → ✅ 阶段 3：`test_auth.py::test_revoked_token_rejected`
 - [ ] 管理接口未带 Token 返回 401，越权返回 403 → ✅ 阶段 3：`test_auth.py::test_admin_requires_token`、`::test_admin_token_not_configured`
 - [ ] 登录暴力尝试被限流 → ⏳ 阶段 4（登录接口未实现）；阶段 3 已有 `test_ratelimit.py`
-- [ ] 日志中不含 secret/Token（grep 验证） → ✅ 阶段 3：`test_privacy.py::test_logs_do_not_contain_tokens` + `core/` 日志脱敏测试
+- [ ] 日志中不含 secret/Token（grep 验证） → ✅ 阶段 3：`test_privacy.py::test_logs_do_not_contain_tokens` + `clients/core/` 日志脱敏测试
 - [ ] 数据库端口未映射到宿主机 → ⏳ 阶段 5（部署时检查）
 - [ ] 隐私模式下前端不显示任何设备数据（E2E） → ⚠️ 阶段 3 有组件级测试 `frontend/tests/app.test.tsx`，Playwright E2E 留阶段 5
 - [ ] CORS 对非白名单来源拒绝 → ⏳ 阶段 5（阶段 3 默认同域，`PRESENCE_CORS_ORIGINS` 已实现）

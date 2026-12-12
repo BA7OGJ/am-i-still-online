@@ -1,6 +1,6 @@
 # 阶段 3 验收报告
 
-> 对照 [`docs/17-testing.md`](docs/17-testing.md) **§2 测试矩阵** 与 **§6.1 发布门槛** 逐项勾选。
+> 对照 [`docs/17`](17-testing.md) **§2 测试矩阵** 与 **§6.1 发布门槛** 逐项勾选。
 > 执行日期：2026-12-11 · 执行环境：Windows 11（本机），Python 3.12.14、Node 24.22.0
 >
 > 勾选图例：✅ 已通过（自动化） · ⚠️ 部分覆盖 · ❌ 未做 · ⏸ 暂缓 · 🖐 需所有者亲自执行
@@ -129,7 +129,7 @@ cd ..\windows   # 或 ..\linux
 
 | 用例 | 状态 | 证据 |
 |---|---|---|
-| 正常计数上报 | ✅ | `clients/core/tests/test_keyboard_ingest.py` + `test_client.py::test_keyboard_enqueued_when_enabled` |
+| 正常计数上报 | ✅ | `clients/clients/core/tests/test_keyboard_ingest.py` + `test_client.py::test_keyboard_enqueued_when_enabled` |
 | 非 JSON / 超大请求拒绝 | ✅ | `test_non_json_and_oversize_rejected` |
 | 含字符串字段整包拒绝 | ✅ | `test_invalid_payloads_rejected`（参数化 9 种变异） |
 | 超频限流 | ✅ | `test_receiver_rate_limits` |
@@ -252,7 +252,7 @@ cd ..\windows   # 或 ..\linux
 | 网络类型三值输出正确、不含 SSID | ✅ 自动化 ⏸ 实机复验 | `test_network_type_passthrough`、`test_network_type_unknown_when_out_of_enum`；`dwOperStatus=5` 视为链路通的映射需真机确认 |
 | 队列持久化：强杀重启后不丢、`seq` 连续 | ✅ 自动化 ⏸ 强杀未实做 | 核心层 `test_seq_is_monotonic_and_persistent`、`test_queue_survives_restart_and_backfills`（用新队列实例读同一文件模拟重启） |
 | 断网 10 分钟，恢复后按 `seq` 补传、服务端无重复 | ✅ 自动化 ⏸ 真服务端未联调 | `test_run_once_enqueues_offline_then_backfills_by_seq`（Windows 层）、`test_queue_survives_restart_and_backfills`（core） |
-| 补传上限：超过 `max_backfill` 仅补最近 200 条，其余丢弃 | ⚠️ **语义与文档不一致** | 实现是"每轮最多取 `max_backfill` 条，**剩余留在队列**下轮继续"（`core/presence_client_core/client.py:129`），不丢弃；`test_queue_survives_restart_and_backfills` 未断言 200 条上限 |
+| 补传上限：超过 `max_backfill` 仅补最近 200 条，其余丢弃 | ⚠️ **语义与文档不一致** | 实现是"每轮最多取 `max_backfill` 条，**剩余留在队列**下轮继续"（`clients/core/presence_client_core/client.py:129`），不丢弃；`test_queue_survives_restart_and_backfills` 未断言 200 条上限 |
 | 时钟偏移 90 秒修正、130 秒暂停 | ✅ 自动化 | `test_clock_offsets_small_skew`、`test_clock_ignores_tiny_skew`、`test_large_skew_reported_as_clock_skew` |
 | 401 停止上报、不无限重试 | ✅ 自动化 | `test_unauthorized_stops_uploading_but_keeps_queue`、`test_unauthorized_forbidden_invalid_and_ratelimit` |
 | 运行 1 小时内存增长 < 10 MB、空闲 CPU < 1% | ⏸ 未测 | 无长时间运行测试；CPU 为非阻塞采样，未做内存泄漏回归 |
@@ -272,8 +272,8 @@ cd ..\windows   # 或 ..\linux
 
 ## 5. Linux 客户端（⏸ 暂缓）
 
-所有者于 2026-12-11 决定暂停，文档 [`docs/10`](docs/10-linux-client.md) 保留为恢复时的规格。
-交接详情见 [`clients/linux/HANDOFF.md`](clients/linux/HANDOFF.md)。
+所有者于 2026-12-11 决定暂停，文档 [`docs/10`](10-linux-client.md) 保留为恢复时的规格。
+交接详情见 [`clients/linux/HANDOFF.md`](../clients/linux/HANDOFF.md)。
 
 | 项 | 状态 |
 |---|---|

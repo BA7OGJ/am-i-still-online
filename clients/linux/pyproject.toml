@@ -24,7 +24,7 @@ include = ["presence_linux*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
-# core 未安装进 venv，直接把源码目录放进 sys.path；"." 让 presence_linux 可导入。
+# core 未安装进 venv，直接把源码目录放进 sys.path（clients/core 恒为 ../core）；"." 让 presence_linux 可导入。
 pythonpath = [".", "../core"]
 
 [tool.ruff]

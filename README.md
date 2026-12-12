@@ -11,7 +11,7 @@
 这个README是大肥鱼写的喵
 
 > 目标与硬约束见 [`agent.md`](agent.md)；实施文档见 [`docs/`](docs/00-README.md)；
-> 跨轮进度与决策见 [`PROGRESS.md`](PROGRESS.md)；界面定制见 [`UI.md`](UI.md)。
+> 跨轮进度与决策见 [`PROGRESS.md`](PROGRESS.md)；界面定制见 [`docs/19-ui-guide.md`](docs/19-ui-guide.md)。
 
 ---
 
@@ -21,20 +21,18 @@
 am-i-still-online/
 ├── agent.md                  # 项目目标与约束（优先级最高）
 ├── PROGRESS.md               # 跨轮进度、决策与偏差
-├── ACCEPTANCE-stage3.md      # 阶段 3 验收报告
-├── UI.md                     # 公开页 / 管理台的 UI 定制说明
+├── docs/20-acceptance-stage3.md      # 阶段 3 验收报告
+├── docs/19-ui-guide.md                     # 公开页 / 管理台的 UI 定制说明
 ├── README.md                 # 本文件
 ├── .env.example              # 服务端环境变量模板（入库，无真实值）
 ├── backend/                  # FastAPI 服务端（SQLAlchemy + Alembic + SQLite）
 ├── frontend/                 # 两个独立前端入口：公开页 index.html / 管理台 admin.html
-├── core/                     # 客户端共享核心 presence_client_core
-├── linux/                    # Linux 客户端（见下方「Linux 客户端」）
+├── clients/                  # 四端客户端：core / windows / linux / android
 ├── clients/windows/          # Windows 客户端
-├── config/                   # 全局批量配置基线样例
-└── docs/                     # 实施文档 00–18
+└── docs/                     # 实施文档 00–20（含 api/ 与 clients/ 两个子目录）
 ```
 
-> `core/` 与 `linux/` 是**兄弟目录**：`linux/pyproject.toml` 里 `pythonpath = ["../core"]`
+> `clients/core/` 与 `clients/linux/` 是**兄弟目录**：`clients/linux/pyproject.toml` 里 `pythonpath = ["../core"]`
 > 依赖这个布局，别拆散。Windows 端在 `clients/windows/`，它的 `pythonpath`
 > 同时写了 `../core` 与 `../../core`，本地与仓库两种布局都能跑。
 
@@ -82,7 +80,7 @@ npm run dev     # 公开页 http://127.0.0.1:5173/ ；管理台 /admin.html
 | 管理台 | `/admin.html` | 粘贴管理员 Token 登录；设备、Token、**键值管理**、**界面在线编辑**、设置、一键控制 |
 
 两个入口**独立打包**，只共享设计令牌（`tokens.css`），互不引用。
-改界面看 [`UI.md`](UI.md)。
+改界面看 [`docs/19-ui-guide.md`](docs/19-ui-guide.md)。
 
 ### 3. 客户端
 
@@ -117,7 +115,7 @@ pip install -e core -e linux
 cd linux && pytest && ruff check .
 ```
 
-安装脚本 `linux/install.sh`（Debian/Ubuntu/Arch）与 systemd 单元在 `linux/systemd/`。
+安装脚本 `linux/install.sh`（Debian/Ubuntu/Arch）与 systemd 单元在 `clients/linux/systemd/`。
 
 ---
 
@@ -141,18 +139,18 @@ cd linux && pytest && ruff check .
 - **挂起**：logind `PrepareForSleep` → 入队 `offline`（`reason="suspend"`）并 flush；
 - **关机**：logind `PrepareForShutdown` 或 `SIGTERM`/`SIGINT` → flush 后退出。
 
-进度、剩余待办与已知风险见 [`linux/HANDOFF.md`](linux/HANDOFF.md)。
+进度、剩余待办与已知风险见 [`clients/linux/HANDOFF.md`](clients/linux/HANDOFF.md)。
 
 > 测试规模：**156 个用例**（`test_config` / `test_uptime` / `test_battery` / `test_online` /
 > `test_power_mode` / `test_signals` / `test_cli` / `test_credentials` / `test_runtime`）。
 > 在 Linux 上应全绿；在 Windows 上跑会有 2 条 `0600` 权限断言失败（Windows 没有 POSIX 权限位），
 > 属预期，不是缺陷。
 
-## 共享核心 `core/`
+## 共享核心 `clients/core/`
 
 配置严格校验、本地脱敏（进程名映射 + 窗口标题清洗）、SQLite 持久队列、防重放上报、
 本地回环键盘计数接收端、累计计数→活跃判定的换算（`keyboard_counter`）。版本 **0.1.3**，
-改动记录见 [`core/CHANGELOG.md`](core/CHANGELOG.md)，职责与硬约束见 [`core/README.md`](core/README.md)。
+改动记录见 [`clients/core/CHANGELOG.md`](clients/core/CHANGELOG.md)，职责与硬约束见 [`clients/core/README.md`](clients/core/README.md)。
 
 平台端**不要**复制核心代码：需要平台差异就新增采集器；改核心接口要同时跑三端测试。
 
@@ -180,8 +178,8 @@ cd linux && pytest && ruff check .
 | `backend/` | `.venv\Scripts\python -m pytest` | **219 passed** |
 | `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
 | `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **182 passed** / 通过 / 两个入口都产出 |
-| `core/` | `pytest` / `ruff check .` | **150 passed** / 全绿 |
-| `linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
+| `clients/core/` | `pytest` / `ruff check .` | **150 passed** / 全绿 |
+| `clients/linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
 | `clients/windows/` | `pytest` / `ruff check .` | **119 passed** / 全绿 |
 
 ---
@@ -204,13 +202,13 @@ cd linux && pytest && ruff check .
 | [`docs/15`](docs/15-deployment.md) / [`deploy/README.md`](deploy/README.md) | 部署设计与可执行步骤 |
 | [`docs/17`](docs/17-testing.md) | 测试矩阵与发布门槛 |
 | [`PROGRESS.md`](PROGRESS.md) | 进度 / 决策 / 偏差 / 交接记录 |
-| [`UI.md`](UI.md) | UI 技术栈与定制指南 |
+| [`docs/19-ui-guide.md`](docs/19-ui-guide.md) | UI 技术栈与定制指南 |
 
 ---
 
 ## 仓库目录结构
 
-以远端仓库 `origin/main` 为准（`git ls-tree HEAD` 实测，2026-12-12）：
+以远端仓库 `origin/main` 为准（`git ls-tree HEAD` 实测，2026-12-12 目录规整后）：
 
 ```
 presence/
@@ -224,37 +222,39 @@ presence/
 │   ├── src/admin/           # 管理台（views/ + api.ts + theme.ts + styles/）
 │   ├── src/lib/             # theme / inject / visitor / format / debounce
 │   └── tests/               # 182 用例（vitest + jsdom）
-├── core/                    # 跨平台共享客户端核心 presence_client_core（唯一权威位置）
-├── clients/
-│   ├── windows/             # Windows 客户端 presence_win（9 个采集器 + 托盘 + 配置 GUI）
-│   └── android/             # Android 接入预留（仅契约与目录约定，未实现）
-├── linux/                   # Linux 客户端 presence_linux（独立开发线，见 linux/HANDOFF.md）
-├── docs/                    # 设计文档 00–18
-│   ├── api/README.md        # API 入口：端点清单 + 实现状态矩阵 + 最小示例
-│   └── clients/             # 三端接入契约（唯一权威）+ android.md
+├── clients/                 # 所有客户端（**四端同级，一条规则**）
+│   ├── core/                #   跨平台共享核心 presence_client_core（唯一权威位置）
+│   ├── windows/             #   Windows 客户端 presence_win（采集器 + 托盘 + 配置 GUI）
+│   ├── linux/               #   Linux 客户端 presence_linux（独立开发线，见 clients/linux/HANDOFF.md）
+│   └── android/             #   Android 接入预留（仅契约与目录约定，未实现）
+├── docs/                    # 设计文档 00–20
+│   ├── 00-README.md         #   总索引与阅读顺序
+│   ├── api/README.md        #   API 入口：端点清单 + 实现状态矩阵 + 最小示例
+│   ├── clients/             #   三端接入契约（唯一权威）+ android.md
+│   ├── 19-ui-guide.md       #   前端技术栈、设计令牌与定制指南（原根目录 UI.md）
+│   └── 20-acceptance-stage3.md  # 阶段 3 验收清单（原根目录 ACCEPTANCE-stage3.md）
 ├── deploy/                  # 部署交付物：OpenResty 站点、离线包使用说明
-├── scripts/                 # 运维脚本（make_deploy_bundle.py）
-├── config/                  # presence.example.yaml
-├── demo/                    # 静态原型 index.html
+├── scripts/                 # 运维脚本：make_deploy_bundle.py / dev.py（本地任务入口）
 ├── docker-compose.yml       # 容器编排（presence-api 单服务，仅监听 127.0.0.1:18080）
 ├── .env.example             # 环境变量模板（含 BUILD_INFO 版本注入说明）
 ├── agent.md                 # 给 AI 代理的工作约定（隐私红线、部署硬约束）
-├── UI.md                    # 前端技术栈、设计令牌与定制指南
 ├── PROGRESS.md              # 进度 / 决策 / 偏差 / 交接（权威记录）
-├── ACCEPTANCE-stage3.md     # 阶段 3 验收清单
 └── README.md
 ```
 
-## 本地工作副本 ↔ 仓库布局
+顶层只放「必需且高频」的东西：三个工作文档（`README` / `agent.md` / `PROGRESS.md`）、
+编排文件、环境变量模板，以及四个一级目录。**不再有** `config/`（无人读取的规划遗留）
+与 `demo/`（静态原型，已由 `frontend/` 取代）。
 
-源码以仓库为准；本地开发目录 `D:\森林status\presence\` 只有两处名字不同：
+## 本地工作副本
 
-| 本地 | 仓库 |
-|---|---|
-| `clients/core/` | `core/` |
-| `clients/linux/` | `linux/` |
-| `clients/windows/`、`backend/`、`frontend/`、`docs/`、`deploy/`、`scripts/`、`config/`、`demo/` | 同名 |
+源码以仓库为准；本地开发目录 `D:\森林status\presence\` 与仓库布局**完全一致**
+（2026-12-12 规整后不再有 `clients/core` ↔ `core` 这类映射）：
 
-`core/` 是共享核心的**唯一**权威位置，`clients/core/` 只是本地镜像，避免出现两份不同步的核心。
-推送走工作副本 `D:\森林status\presence-push`（与仓库同布局），不要在本目录 `git init`；
+```
+D:\森林status\presence\        # 本地工作副本（与仓库同名同层）
+D:\森林status\presence-push\   # 推送用工作副本（git checkout，与仓库同布局）
+```
+
+推送走 `presence-push`，不要在本目录 `git init`；
 `presence/data/`、`frontend/dist/`、`.venv/`、`node_modules/` 均不纳入版本控制。

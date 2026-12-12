@@ -25,10 +25,12 @@
 | 15 | [15-deployment.md](15-deployment.md) | Docker Compose、OpenResty、Cloudflare Tunnel | 5 | 草案 |
 | 16 | [16-operations.md](16-operations.md) | 安装、升级、卸载、备份、故障排查 | 5 | 草案 |
 | 17 | [17-testing.md](17-testing.md) | 测试矩阵与验收标准 | 5 | 草案 |
-| 18 | [18-linux-client-development.md](18-linux-client-development.md) | Linux 实机开发与调试指南 | 3 | 已过期（范围已收缩，见 `linux/HANDOFF.md`） |
+| 18 | [18-linux-client-development.md](18-linux-client-development.md) | Linux 实机开发与调试指南 | 3 | 已过期（范围已收缩，见 `clients/linux/HANDOFF.md`） |
+| 19 | [19-ui-guide.md](19-ui-guide.md) | 前端技术栈、设计令牌、主题与定制指南（原根目录 `UI.md`） | 3–4 | 现行 |
+| 20 | [20-acceptance-stage3.md](20-acceptance-stage3.md) | 阶段 3 验收清单（原根目录 `ACCEPTANCE-stage3.md`） | 3 | 已验收 |
 
 > 仓库目录结构以 [`../README.md`](../README.md) 的「仓库目录结构」为准；本文档内所有路径都是**仓库相对路径**
-> （`core/`、`linux/`、`clients/windows/`），本地工作副本的 `clients/core`、`clients/linux` 只是镜像。
+> （`clients/core/`、`clients/linux/`、`clients/windows/`）；本地工作副本与仓库同名同层，不再有映射差异。
 
 ### 实现状态与接入契约（2026-12-12 起）
 

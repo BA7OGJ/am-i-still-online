@@ -91,9 +91,9 @@ backend/
 ## 4. 客户端模块划分
 
 ```
-core/                      # 跨平台共享：协议、队列、脱敏、配置、补传、键盘计数
+clients/core/              # 跨平台共享：协议、队列、脱敏、配置、补传、键盘计数
 clients/windows/           # presence_win：采集适配器 + 托盘 + 配置 GUI
-linux/                     # presence_linux：采集适配器（X11/GNOME/Wayland）+ systemd 用户服务
+clients/linux/             # presence_linux：采集适配器（X11/GNOME/Wayland）+ systemd 用户服务
 clients/android/           # 预留：仅接入契约与目录约定，未实现
 ```
 

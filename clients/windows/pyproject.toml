@@ -25,10 +25,8 @@ include = ["presence_win*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
-# 本地仓库布局：core 在 clients/core → ../core
-# 远端仓库布局：core 在仓库根 core/ → ../../core
-# 两个路径同时给出，pytest 会把不存在的那个当成空操作。
-pythonpath = ["../core", "../../core"]
+# 目录已统一：clients/{core,windows,linux,android} 同级，core 恒在 ../core。
+pythonpath = ["../core"]
 
 [tool.ruff]
 line-length = 100

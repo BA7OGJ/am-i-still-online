@@ -1,11 +1,11 @@
 # 18 — Linux 客户端开发与实机调试指南
 
-> 本文用于在真实 Linux 主机上开发、调试和验收 `linux/`。它补充 `docs/10-linux-client.md`，不改变项目隐私红线和已确认决策。当前 D3 为 **GNOME + Wayland**：Wayland 前台识别必须明确 `unavailable`；X11 适配器仍实现并可在 X11 环境验证。
+> 本文用于在真实 Linux 主机上开发、调试和验收 `clients/linux/`。它补充 `docs/10-linux-client.md`，不改变项目隐私红线和已确认决策。当前 D3 为 **GNOME + Wayland**：Wayland 前台识别必须明确 `unavailable`；X11 适配器仍实现并可在 X11 环境验证。
 
 ## 1. 使用范围与安全边界
 
 - 目标系统按 `docs/10-linux-client.md`：Debian 12/13、Ubuntu 22.04/24.04、Arch Linux。其他发行版可尝试开发，但不作为已支持平台承诺。
-- 开发目录是仓库中的 `linux/`。不要另建副本，以免测试到不同代码。
+- 开发目录是仓库中的 `clients/linux/`。不要另建副本，以免测试到不同代码。
 - Linux 实机验证补充 Windows 上的 mock 单元测试，不替代它们。保留可注入的 Xlib、DBus、文件系统和子进程接缝，以保证不具备图形会话的 CI/Windows 也能运行纯单元测试。
 - 仅在本人拥有或明确获准的设备上调试。不得用于监视他人设备。
 - **禁止**采集键盘内容或全局按键事件；禁止读取窗口标题、浏览器 URL、`/proc/<pid>/cmdline`、`/proc/<pid>/exe` 或完整可执行路径；禁止读取 SSID/BSSID。
@@ -19,17 +19,17 @@
 
 ```text
 你在真实 Linux 主机上开发本仓库的 Linux 客户端。仓库路径：<仓库绝对路径>。
-本轮只实现、调试和验收 `linux/`，不得擅自改动其他路径。
+本轮只实现、调试和验收 `clients/linux/`，不得擅自改动其他路径。
 
 开始前按顺序阅读：
 1. presence/agent.md（重点 §6 隐私安全红线、§11、§12）
 2. docs/10-linux-client.md
 3. docs/08-privacy-security.md、docs/17-testing.md
 4. presence/PROGRESS.md（重点 §2 的 D3、§3.3、§4、§6-N2）
-5. core/ 中 config.py、models.py、sanitizer.py、queue.py、uploader.py、client.py、keyboard_ingest.py、logging.py、测试和 pyproject.toml
+5. clients/core/ 中 config.py、models.py、sanitizer.py、queue.py、uploader.py、client.py、keyboard_ingest.py、logging.py、测试和 pyproject.toml
 
-当前目标：在 `linux/` 实现真实 Linux 客户端，复用且不得修改
-`core/`。实现前先检查当前分支/工作树（如果是 Git 仓库）、Python 版本、
+当前目标：在 `clients/linux/` 实现真实 Linux 客户端，复用且不得修改
+`clients/core/`。实现前先检查当前分支/工作树（如果是 Git 仓库）、Python 版本、
 发行版、桌面会话类型和当前可用依赖；只报告必要的环境信息，不输出完整环境变量、凭据或
 真实应用列表。仓库可能不是 Git 仓库，不要 git init、提交、重置或清理用户文件。
 
@@ -121,7 +121,7 @@ python3 -m pip show pytest ruff psutil PyYAML python-xlib dbus-python keyring
 
 ### 3.3 先运行纯测试，再做实机检查
 
-在 `linux/` 下运行本项目实际配置的命令，例如：
+在 `clients/linux/` 下运行本项目实际配置的命令，例如：
 
 ```bash
 python -m pytest
@@ -147,7 +147,7 @@ DBus 检查只调用客户端实现指定的 ScreenSaver/IdleMonitor 方法。�
 可先用静态检查器验证 unit（如果该命令在目标 systemd 版本可用）：
 
 ```bash
-systemd-analyze --user verify linux/systemd/presence-client.service
+systemd-analyze --user verify clients/linux/systemd/presence-client.service
 ```
 
 具体路径和命令须按当前实现调整。检查器不支持该选项时记录版本和限制。未经所有者明确同意，不执行 `systemctl --user enable/start/restart/stop`，也不覆盖 `~/.config/systemd/user/` 中已有文件。

@@ -7,7 +7,7 @@
 ## 为什么先只放 README
 
 - 根目录的构建链是**按目录显式调用**的：`backend/` 用 setuptools，`frontend/` 用 Vite，
-  `core/` 与 `clients/windows/`、`linux/` 各有独立 `pyproject.toml`。仓库里**没有**
+  `clients/core/` 与 `clients/windows/`、`clients/linux/` 各有独立 `pyproject.toml`。仓库里**没有**
   递归扫描 `clients/*` 的打包脚本，因此放一个只有 `README.md` 的目录不会被误判成
   Python 包或前端工程。
 - 反过来，如果现在就放半成品 Gradle 工程，会带来三个实际问题：依赖与 SDK 版本锁不住、

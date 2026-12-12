@@ -131,7 +131,7 @@
 
 > 写入走 `PUT /admin/settings/{key}`，服务端按 `seed.py::DEFAULT_SETTINGS` 的键集合校验：
 > **未知键拒绝、类型与范围逐项校验、`theme.background_value` 走 CSS 注入校验**。
-> 完整基线样例见 `presence/config/presence.example.yaml`。
+> 完整基线样例见 `presence/（已删除的 config/presence.example.yaml）`。
 
 ### 2.9 `admin_users`（可选）
 

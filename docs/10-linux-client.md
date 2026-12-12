@@ -2,7 +2,7 @@
 
 > ⚠️ **本文档的范围已收缩（2026-12-12）**：Linux 客户端现只采 `uptime` / `battery` /
 > `power mode` / `online` / `last_user_input_at` 五项，前台识别、锁屏、网络类型等
-> 采集器已移除。当前实现与验收状态以 [`linux/HANDOFF.md`](../linux/HANDOFF.md) 为准；
+> 采集器已移除。当前实现与验收状态以 [`clients/linux/HANDOFF.md`](../clients/linux/HANDOFF.md) 为准；
 > 本文保留作设计背景（第 4 节的前台适配器方案未实现）。
 
 
@@ -11,14 +11,14 @@
 > 所有者于 2026-12-11 决定**暂停 Linux 客户端开发**，本轮先交付 Windows 客户端。
 > 本文档**保留为恢复开发时的规格**，不作废、不删改设计决策（D3 = GNOME + Wayland 仍然有效）。
 >
-> - 恢复开发时，先读 `PROGRESS.md` 的「暂停记录」与 `linux/` 下的交接摘要，
+> - 恢复开发时，先读 `PROGRESS.md` 的「暂停记录」与 `clients/linux/` 下的交接摘要，
 >   再从本文档第 2 节（适配器架构）继续。
 > - 已实现 / 未实现的清单以交接摘要为准；在那之前，本文档描述的是**目标态**，不代表当前代码状态。
 > - 恢复前不要按本文档第 10 节验收标准判定「未通过」——那是因为还没做。
 
 ### 暂停时的实现状态（2026-12-11）
 
-详细交接见 **`linux/HANDOFF.md`**（文件清单、剩余步骤、偏差、实跑结果）。
+详细交接见 **`clients/linux/HANDOFF.md`**（文件清单、剩余步骤、偏差、实跑结果）。
 
 | 项 | 状态 |
 |---|---|
@@ -104,7 +104,7 @@ name = read /proc/<pid>/comm   # 仅进程名，不读 cmdline
 
 - GNOME 默认不向普通应用开放窗口列表。`org.gnome.Shell.Introspect` 需要授权，且可能返回标题（客户端必须丢弃标题）。
 - **策略**：默认 `unavailable`。若用户明确授权（安装一个 GNOME 扩展，只暴露 app_id），则使用该扩展的 DBus 接口。
-- 扩展方案作为独立子项目（`linux/gnome-extension/`），在 MVP 之后实施。
+- 扩展方案作为独立子项目（`clients/linux/gnome-extension/`），在 MVP 之后实施。
 
 ### 4.3 Wayland（KDE）
 
@@ -157,7 +157,7 @@ WantedBy=graphical-session.target
 ## 8. 目录结构
 
 ```
-linux/
+clients/linux/
 ├── presence_linux/
 │   ├── __main__.py
 │   ├── collectors/
