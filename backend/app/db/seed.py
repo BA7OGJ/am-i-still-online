@@ -1,0 +1,168 @@
+"""内置字段定义与默认设置（首次启动写入，幂等）。"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import FieldDefinition, Setting
+
+# key, label, value_type, privacy, ttl_seconds, min_interval_seconds, unit, icon, enum_values
+#
+# 隐私默认值遵循「新增字段默认 private」：只有明确需要展示给访客的字段才是 public。
+# `last_user_input_at` 保持 private：它等价于「用户最后一次操作设备的精确时刻」，
+# 公开页只需要设备状态结论，不需要这个时间戳。
+BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None], ...] = (
+    ("online", "在线", "boolean", "public", 180, 15, None, "plug"),
+    ("cpu_percent", "CPU", "percentage", "public", 120, 15, "%", "cpu"),
+    ("memory_percent", "内存", "percentage", "public", 120, 15, "%", "memory"),
+    ("memory_used_mb", "已用内存", "integer", "private", 120, 30, "MB", "memory"),
+    ("disk_percent", "磁盘", "percentage", "private", 300, 60, "%", "disk"),
+    ("gpu_percent", "GPU", "percentage", "private", 120, 30, "%", "gpu"),
+    ("battery_percent", "电量", "percentage", "public", 300, 60, "%", "battery"),
+    ("charging", "充电中", "boolean", "public", 300, 60, None, "battery"),
+    ("screen_locked", "屏幕锁定", "boolean", "public", 120, 15, None, "lock"),
+    ("screen_on", "屏幕点亮", "boolean", "public", 120, 15, None, "screen"),
+    ("foreground", "前台应用", "structured", "public", 120, 15, None, "app"),
+    ("network_type", "网络类型", "enum", "public", 300, 60, None, "network"),
+    ("last_user_input_at", "最近输入时间", "timestamp", "private", 120, 15, None, "clock"),
+    ("uptime_seconds", "运行时长", "duration", "public", 300, 60, "s", "clock"),
+    (
+        "keyboard_total_in_window",
+        "键盘计数（窗口内）",
+        "integer",
+        "private",
+        120,
+        30,
+        None,
+        "keyboard",
+    ),
+    ("keyboard_last_1m", "键盘（1 分钟）", "integer", "public", 120, 15, None, "keyboard"),
+    ("keyboard_last_5m", "键盘（5 分钟）", "integer", "private", 120, 15, None, "keyboard"),
+    ("keyboard_last_15m", "键盘（15 分钟）", "integer", "private", 120, 15, None, "keyboard"),
+    (
+        "keyboard_last_activity_at",
+        "键盘最近活动",
+        "timestamp",
+        "private",
+        120,
+        15,
+        None,
+        "keyboard",
+    ),
+)
+
+FIELD_ENUMS: dict[str, list[str]] = {
+    "network_type": ["wifi", "wired", "mobile", "none", "unknown"],
+}
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "profile": {
+        "nickname": "森林",
+        "avatar_url": None,
+        "avatar_text": "森",
+        "bio": "现在可能在忙，发消息我会尽快看",
+    },
+    "theme": {
+        "accent": "#7c9cff",
+        "accent2": "#a78bfa",
+        "background": "gradient",
+        "background_value": (
+            "linear-gradient(135deg, #0b0d12 0%, #141a2e 45%, #1c1430 100%)"
+        ),
+        "overlay": 0.55,
+        "card_opacity": 0.58,
+    },
+    "status_labels": {
+        "device.active": "正在使用",
+        "device.recently_active": "最近使用过",
+        "device.idle": "在线但无明显操作",
+        "device.locked": "已锁定",
+        "device.offline": "离线",
+        "device.unknown": "无法判断",
+        "presence.likely_active": "很可能正在使用设备",
+        "presence.recently_active": "近期使用过设备",
+        "presence.no_clear_activity": "目前没有明显活动",
+        "presence.unknown": "暂时无法判断",
+        "presence.private": "隐私模式：暂不展示详细状态",
+        "contact.phone_active": "现在可能在用手机，可以尝试联系",
+        "contact.computer_active": "电脑正在使用，可能会看到消息",
+        "contact.recently_active": "最近有活动，但目前没有明显操作",
+        "contact.no_clear_activity": "目前设备均没有活动",
+        "contact.unknown": "状态暂时无法更新",
+        "contact.manual_available": "可以联系",
+        "contact.manual_busy": "暂时忙碌",
+        "contact.manual_resting": "正在休息",
+        "contact.manual_later": "稍后再联系",
+        "contact.manual_do_not_disturb": "请勿打扰",
+        "manual.available": "可以联系",
+        "manual.busy": "暂时忙碌",
+        "manual.resting": "正在休息",
+        "manual.later": "稍后再联系",
+        "manual.do_not_disturb": "请勿打扰",
+    },
+    "thresholds": {
+        "offline_after_seconds": 180,
+        "field_default_ttl_seconds": 120,
+        "active_kb_1m": 5,
+        "recent_kb_5m": 10,
+        "active_input_window_seconds": 120,
+        "recent_input_window_seconds": 900,
+        "phone_active_window_seconds": 300,
+        "phone_recent_window_seconds": 900,
+        "stale_multiplier": 3,
+        "event_debounce_seconds": 60,
+    },
+    "retention": {"activity_hours": 24, "ingest_log_hours": 1},
+    "keyboard": {"enabled": False, "window_seconds": 900},
+    # 所有者 2026-12-11 决定：公开展示应用名与（已本地清洗的）窗口标题。
+    # 想收回隐私面：PATCH /api/v1/admin/settings/public_options 把对应项置 false。
+    "public_options": {
+        "show_app_name": True,
+        "show_window_title": True,
+        "show_timeline": True,
+        "show_keyboard_level": True,
+    },
+    "heartbeat": {"seconds": 30},
+}
+
+
+def field_definition_rows() -> list[FieldDefinition]:
+    """构造内置字段定义（不写库）。"""
+    rows: list[FieldDefinition] = []
+    for key, label, value_type, privacy, ttl, min_interval, unit, icon in BUILTIN_FIELDS:
+        rows.append(
+            FieldDefinition(
+                key=key,
+                label=label,
+                value_type=value_type,
+                unit=unit,
+                icon=icon,
+                privacy=privacy,
+                enum_values=FIELD_ENUMS.get(key),
+                ttl_seconds=ttl,
+                min_interval_seconds=min_interval,
+                format_rule=None,
+                builtin=True,
+            )
+        )
+    return rows
+
+
+def seed_defaults(session: Session) -> None:
+    """写入缺失的内置字段与默认设置；已存在的不覆盖（不破坏所有者配置）。"""
+    existing_fields = set(session.scalars(select(FieldDefinition.key)).all())
+    for row in field_definition_rows():
+        if row.key not in existing_fields:
+            session.add(row)
+
+    existing_settings = set(session.scalars(select(Setting.key)).all())
+    now = int(time.time())
+    for key, value in DEFAULT_SETTINGS.items():
+        if key not in existing_settings:
+            session.add(Setting(key=key, value=value, updated_at=now))
+
+    session.commit()

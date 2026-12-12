@@ -122,14 +122,27 @@ def test_env_var_expansion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize(
-    "template", ["$PRESENCE_TEST_DIR/queue.db", "${PRESENCE_TEST_DIR}/queue.db"]
+    "template",
+    ["$PRESENCE_TEST_DIR/queue.db", "${PRESENCE_TEST_DIR}/queue.db"],
 )
 def test_env_var_expansion_supports_dollar_syntax(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, template: str
 ) -> None:
-    """`$VAR` 与 `%VAR%` 两种写法在 POSIX 与 Windows 上都要能展开。"""
+    """`$VAR` / `${VAR}` / `%VAR%` 三种写法在两个平台上都要能展开。
+
+    来自 Linux 端的一次修复：POSIX 上 `%VAR%` 原本不会展开，
+    导致 Windows 生成的配置拷到 Linux 后会变成字面量路径。
+    """
     raw = {**BASE, "queue": {"path": template}}
     monkeypatch.setenv("PRESENCE_TEST_DIR", str(tmp_path))
+    assert str(tmp_path) in ClientConfig.from_mapping(raw).queue.path
+
+
+def test_env_var_expansion_windows_syntax_on_any_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PRESENCE_TEST_DIR", str(tmp_path))
+    raw = {**BASE, "queue": {"path": "%PRESENCE_TEST_DIR%/queue.db"}}
     assert str(tmp_path) in ClientConfig.from_mapping(raw).queue.path
 
 

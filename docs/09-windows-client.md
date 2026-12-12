@@ -1,0 +1,129 @@
+# 09 — Windows 客户端
+
+## 1. 范围
+
+- 支持：Windows 10 22H2、Windows 11（x64）。
+- 语言：Python 3.12，依赖 `psutil`、`pywin32`（或 `ctypes`）、`pystray`、`Pillow`（托盘图标）。
+- 打包：PyInstaller 单目录；提供 `install.ps1` 与卸载脚本。
+
+## 2. 采集项与实现方式
+
+| 字段键 | 数据来源 | 备注 |
+|---|---|---|
+| `online` | 客户端心跳 | 由上报本身体现 |
+| `cpu_percent` | `psutil.cpu_percent(interval=None)` | 构造时预热；采样窗口由 `collect_interval_seconds` 决定 |
+| `memory_percent` / `memory_used_mb` | `psutil.virtual_memory()` | 私有字段 |
+| `disk_percent` | `psutil.disk_usage(system_drive)` | ✅ 已实现；可选，默认关闭 |
+| `gpu_percent` | 可选：`nvidia-smi`（若存在）；否则 unavailable | ⏸ 尚未实现；待 W1 决策，不上传该字段 |
+| `uptime_seconds` | `GetTickCount64()` via ctypes | 私有字段 |
+| `foreground` | `GetForegroundWindow` → `GetWindowThreadProcessId` → 进程名 | 见第 3 节 |
+| `screen_locked` | 见第 4 节 | |
+| `network_type` | 适配器与 WLAN API 判断类型，**不读 SSID** | 输出 `wifi` / `wired` / `none` / `unknown`；越界值一律收敛为 `unknown` |
+| `last_user_input_at` | `GetLastInputInfo` | `now - idle_ms` |
+| `keyboard` | 外部统计软件，见 11 | 默认关闭 |
+
+## 3. 前台应用识别
+
+```text
+GetForegroundWindow()
+  → GetWindowThreadProcessId(hwnd) → pid
+  → OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, pid)
+  → QueryFullProcessImageNameW → 取 basename（如 Code.exe）
+  → 丢弃完整路径
+  → 查 app_map → (display_name, category)
+
+（仅当 show_window_title: true）
+  → GetWindowTextW(hwnd) → sanitize_window_title() → title（≤40 字）
+```
+
+规则：
+
+- 只取可执行文件名上传，**完整路径永不离开进程**。
+- 窗口标题默认**不读**：`show_window_title: false` 时连 `GetWindowTextW` 都不调用；
+  打开后也必须经 `sanitize_window_title` 清洗（敏感词/路径/URL/超长一律丢弃），详见 `docs/08 §4`。
+- 系统进程（`ShellExperienceHost.exe` 等）走 `hidden_apps`，返回 `foreground=null`。
+- 无权限打开进程（如提权窗口）：`quality=permission_denied`，显示"未知应用"，**不伪造**。
+- 仅在句柄或进程名变化时产生 `foreground_category_changed` 事件。
+- 分类：`work` / `chat` / `entertainment` / `browse` / `other`；标题里的关键词可在**本机**纠偏分类
+  （如标题含 YouTube → `entertainment`），关键词本身不上传。
+
+> 全部使用只读 API，**不使用键盘钩子**（`SetWindowsHookEx`）。这是硬性约束。
+
+## 4. 屏幕锁定检测
+
+当前实现采用 `OpenInputDesktop` 轮询：调用成功表示未锁定，失败表示锁定（`screen_locked=true`）。
+采集时会将该布尔值作为普通成功结果上报，尚未通过 core 的 `Quality` 表达 `approximate`；该值只能作为近似信号理解。
+
+采集周期由 `collect_interval_seconds` 控制；要满足锁屏后 ≤10 秒上报，配置必须设为 10 秒或更短，并考虑上报网络与队列延迟。当前尚未实现首选的 `WTSRegisterSessionNotification` 事件驱动方案，列为后续增强。
+
+## 5. 键盘统计接入
+
+见 `11-keyboard-stats.md`。默认方式：本地回环 HTTP `http://127.0.0.1:17891/counts`，由外部统计软件 POST 聚合计数。只有 `modules.keyboard: true` 且 `keyboard.enabled: true` 时，客户端才在运行时启动接收端；关闭任一开关都不监听端口。客户端**不安装任何键盘钩子**。
+
+## 6. 托盘与交互
+
+| 菜单 | 行为 |
+|---|---|
+| 状态：已连接 / 离线（队列 N 条） | 只读 |
+| 暂停上报 15 分钟 / 1 小时 / 直到恢复 | 本地暂停，不调用服务端 |
+| 立即上报 | 触发一次上传 |
+| 打开本地状态页 | `127.0.0.1:17890` |
+| 打开配置文件 / 日志目录 | 系统默认程序 |
+| 退出 | 有队列时提示 |
+
+> "本地暂停"与服务端"一键停止"（`enabled=false`）互补。
+
+## 7. 开机自启
+
+- 默认：当前用户"启动"文件夹快捷方式（无需管理员）。
+- 可选：任务计划程序，"用户登录时"触发，延迟 30 秒，无需管理员。
+- **不做 Windows 服务**：服务运行在会话 0，无法读取前台窗口与用户输入时间。
+
+## 8. 配置与 Token
+
+- 配置：`%APPDATA%\presence\config.yaml`。
+- Token：Windows Credential Manager，目标名 `presence:<device_id>`；配置文件只放 `device_id`。
+- 首次配置：当前 CLI 使用参数式 `presence-client init`，不提示交互输入。
+
+## 9. 目录结构（当前实现）
+
+```
+clients/windows/
+├── presence_win/
+│   ├── __main__.py / __init__.py
+│   ├── win32.py
+│   ├── collectors/ (cpu, memory, disk, foreground, screen_lock, network, last_input, uptime, guard)
+│   ├── runtime.py / cli.py
+│   ├── credentials.py / tray.py / autostart.py
+├── launcher.py            # PyInstaller 预留入口（本轮未打包；源码入口是包内相对导入，不能直接当脚本）
+├── tests/ (conftest.py + collectors/config/credentials/runtime_cli/foreground_privacy)
+├── pyproject.toml
+└── config.example.yaml
+```
+
+当前尚无 `installer/`，PyInstaller 打包、安装与卸载脚本未实现。
+
+## 10. 验收标准
+
+自动化测试已覆盖采集映射、异常质量、前台隐私、配置开关、离线入队与按 seq 补传；Windows 客户端 pytest / Ruff 结果以 `presence/PROGRESS.md` 的最新记录为准。
+
+- [ ] ⏸ 实机：切换到 VS Code，上报 `display_name=VS Code`，无标题、无路径。
+- [ ] ⏸ 实机：锁屏后 ≤ 10 秒上报 `screen_locked=true`（配置采集间隔 ≤10 秒）。
+- [x] ✅ 自动化：断网入队、恢复后按 seq 补传且无重复 seq。
+- [ ] ⏸ 实机：常驻内存 < 60 MB，空闲 CPU < 1%。
+- [x] ✅ 自动化：关闭"前台应用"模块后，不会采集/上报 `foreground` 字段。
+- [ ] ⏸ 实机：无管理员权限可运行。
+
+## 11. 待确认决策
+
+- W1：是否需要 GPU 采集？（建议可选，仅 NVIDIA；当前未实现）
+- W2：打包单目录还是单文件？（建议单目录，便于排错；当前尚未打包）
+- W3：Rust 迁移是否作为 v2 目标？（见 02 第 3 节）
+
+## 12. 变更记录
+
+| 版本 | 日期 | 说明 |
+|---|---|---|
+| v0.2 | 2026-12-11 | 按当前 Windows 客户端代码同步采集项、锁屏轮询语义、键盘接收端启停条件、目录结构与验收状态；明确 GPU、安装器与实机验收尚未完成。 |
+| v0.3 | 2026-12-11 | `network_type` 补全第四值 `unknown`；§9 目录补 `launcher.py`（打包预留入口）。实测基线：pytest **61 passed**、ruff 全绿；同轮修掉 `init --help` 因 help 串裸 `%APPDATA%` 触发的 argparse 崩溃。 |
+| v0.4 | 2026-12-11 | §3 补窗口标题分支：`show_window_title: true` 时才调 `GetWindowTextW`，经 `sanitize_window_title` 清洗后作为 `foreground.title` 上报；标题关键词仅在本机纠偏分类 |

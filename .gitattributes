@@ -1,0 +1,21 @@
+# 统一换行与二进制标记：避免跨平台协作时整文件 diff。
+# 代码/文档一律 LF；Windows 脚本保持 CRLF（cmd 与 PowerShell 更省心）。
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.db binary
+*.sqlite binary
+
+# linux/ 是另一条开发线，保持远端原有字节，不做换行归一化。
+linux/** -text
+

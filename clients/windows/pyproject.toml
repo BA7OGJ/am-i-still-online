@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "presence-client-windows"
+version = "0.1.0"
+description = "Presence Windows 客户端：Win32 采集、本地脱敏、队列与上报"
+requires-python = ">=3.11"
+dependencies = [
+  "PyYAML==6.0.4",
+  "psutil==7.2.2",
+]
+
+[project.optional-dependencies]
+# 实机上 `pip install -e "windows[dev]"` 即可同时拿到 pytest 与 ruff，无需再单独装。
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[project.scripts]
+presence-client = "presence_win.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["presence_win*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+# 本地仓库布局：core 在 clients/core → ../core
+# 远端仓库布局：core 在仓库根 core/ → ../../core
+# 两个路径同时给出，pytest 会把不存在的那个当成空操作。
+pythonpath = ["../core", "../../core"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "C4", "SIM"]
+ignore = ["S101", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]

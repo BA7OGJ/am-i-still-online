@@ -1,0 +1,434 @@
+"""管理接口（阶段 3 的最小集合）。
+
+鉴权：阶段 3 使用环境变量中的高熵 `PRESENCE_ADMIN_TOKEN`（Bearer）。
+阶段 4 会替换为管理员密码登录 + 会话（docs/05 §6.1），届时保留本路由结构即可。
+
+注意：管理接口使用**独立**序列化逻辑，不复用公开序列化器的「放行版」。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import time
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, Header, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_config, get_session
+from app.auth.tokens import (
+    generate_device_token,
+    hash_token,
+    new_token_id,
+    require_admin,
+    token_prefix,
+)
+from app.db.models import Device, DeviceToken, PresenceState, Setting
+from app.db.seed import DEFAULT_SETTINGS
+from app.errors import bad_request, not_found, unprocessable
+from app.presence.service import ensure_state_row
+from app.settings_store import load_all
+
+router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_GRADIENT = re.compile(r"^(?:linear|radial|conic)-gradient\([0-9a-zA-Z#%.,()\s-]+\)$")
+_SAFE_URL = re.compile(r"^https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$")
+
+
+def admin_guard(request: Request, authorization: str | None = Header(default=None)) -> None:
+    require_admin(get_config(request).admin_token, authorization)
+
+
+# 所有管理接口都挂在这里的守卫上，避免逐个路由遗漏。
+router = APIRouter(
+    prefix="/api/v1/admin", tags=["admin"], dependencies=[Depends(admin_guard)]
+)
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _device_dict(session: Session, device: Device) -> dict[str, Any]:
+    tokens = session.scalars(
+        select(DeviceToken)
+        .where(DeviceToken.device_id == device.id)
+        .order_by(DeviceToken.created_at.desc())
+    ).all()
+    return {
+        "id": device.id,
+        "slug": device.slug,
+        "display_name": device.display_name,
+        "kind": device.kind,
+        "platform": device.platform,
+        "enabled": device.enabled,
+        "visible_public": device.visible_public,
+        "sort_order": device.sort_order,
+        "created_at": device.created_at,
+        "last_seen_at": device.last_seen_at,
+        "tokens": [
+            {
+                "id": token.id,
+                "prefix": token.prefix,
+                "created_at": token.created_at,
+                "revoked_at": token.revoked_at,
+                "expires_at": token.expires_at,
+                "last_used_at": token.last_used_at,
+            }
+            for token in tokens
+        ],
+    }
+
+
+def _issue_token(session: Session, device_id: str, now: int) -> tuple[str, DeviceToken]:
+    plaintext = generate_device_token()
+    token = DeviceToken(
+        id=new_token_id(),
+        device_id=device_id,
+        token_hash=hash_token(plaintext),
+        prefix=token_prefix(plaintext),
+        created_at=now,
+        expires_at=None,
+        revoked_at=None,
+        last_used_at=None,
+    )
+    session.add(token)
+    return plaintext, token
+
+
+class DeviceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    display_name: str = Field(min_length=1, max_length=80)
+    kind: Literal["phone", "desktop", "laptop", "other", "watch"] = "other"
+    platform: Literal["windows", "linux", "android", "ios", "macos", "legacy", "other"] = "other"
+    sort_order: int = Field(default=0, ge=0, le=10_000)
+
+
+class DevicePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=80)
+    enabled: bool | None = None
+    visible_public: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
+
+
+class SettingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    value: Any
+
+
+class PrivacyMode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class ManualStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["available", "busy", "resting", "later", "do_not_disturb"]
+    note: str | None = Field(default=None, max_length=80)
+    until: int | None = Field(default=None, ge=0)
+
+
+def _clean_text(value: str, *, limit: int) -> str:
+    text = value.strip()
+    if len(text) > limit:
+        raise unprocessable("文本过长")
+    if any(ord(ch) < 32 for ch in text):
+        raise unprocessable("文本含控制字符")
+    return text
+
+
+def _validate_setting(key: str, value: Any) -> dict[str, Any]:
+    """严格校验热更新设置：不允许注入任意 CSS/HTML，也不允许塞入未知字段。"""
+    if key not in DEFAULT_SETTINGS:
+        raise not_found("未知设置项")
+    if not isinstance(value, dict):
+        raise unprocessable("设置值必须是对象")
+    defaults = DEFAULT_SETTINGS[key]
+    unknown = set(value) - set(defaults)
+    if unknown:
+        raise unprocessable("设置值含未允许的键")
+    if len(json.dumps(value)) > 8192:
+        raise unprocessable("设置值过大")
+
+    cleaned: dict[str, Any] = {}
+    for field, raw in value.items():
+        default = defaults[field]
+        if isinstance(default, bool):
+            if not isinstance(raw, bool):
+                raise unprocessable(f"设置项 {field} 必须是布尔值")
+            cleaned[field] = raw
+        elif isinstance(default, int):
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise unprocessable(f"设置项 {field} 必须是数字")
+            number = int(raw)
+            if number < 0 or number > 10_000_000:
+                raise unprocessable(f"设置项 {field} 超出范围")
+            cleaned[field] = number
+        elif isinstance(default, float):
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+                raise unprocessable(f"设置项 {field} 必须是数字")
+            if not 0 <= float(raw) <= 1:
+                raise unprocessable(f"设置项 {field} 超出范围")
+            cleaned[field] = float(raw)
+        elif default is None:
+            if raw is None:
+                cleaned[field] = None
+            elif isinstance(raw, str):
+                cleaned[field] = _clean_text(raw, limit=200)
+            else:
+                raise unprocessable(f"设置项 {field} 类型错误")
+        elif isinstance(default, str):
+            if not isinstance(raw, str):
+                raise unprocessable(f"设置项 {field} 必须是字符串")
+            cleaned[field] = _validate_setting_string(key, field, raw)
+        else:
+            raise unprocessable(f"设置项 {field} 不支持")
+
+    if key == "theme":
+        accent = cleaned.get("accent")
+        if accent is not None and not _HEX_COLOR.match(accent):
+            raise unprocessable("theme.accent 必须是十六进制颜色")
+        accent2 = cleaned.get("accent2")
+        if accent2 is not None and not _HEX_COLOR.match(accent2):
+            raise unprocessable("theme.accent2 必须是十六进制颜色")
+        background = cleaned.get("background")
+        if background is not None and background not in {"gradient", "color", "image", "none"}:
+            raise unprocessable("theme.background 取值非法")
+        background_value = cleaned.get("background_value")
+        if background_value is not None:
+            _validate_background(background_value)
+    return cleaned
+
+
+def _validate_setting_string(key: str, field: str, raw: str) -> str:
+    text = _clean_text(raw, limit=400)
+    if key == "theme" and field == "background_value":
+        _validate_background(text)
+    if key == "profile" and field == "avatar_url" and text and not _SAFE_URL.match(text):
+        raise unprocessable("profile.avatar_url 必须是 http(s) URL")
+    return text
+
+
+def _validate_background(value: str) -> None:
+    """背景只允许：受控渐变、十六进制/rgb 颜色、http(s) 图片地址。"""
+    if not value:
+        return
+    if _GRADIENT.match(value):
+        return
+    if _HEX_COLOR.match(value):
+        return
+    if value.startswith(("rgb(", "hsl(")) and re.match(r"^[a-z]+\([0-9a-zA-Z%.,\s]+\)$", value):
+        return
+    if _SAFE_URL.match(value):
+        return
+    raise unprocessable("背景取值不合法（只支持渐变、颜色或 http(s) 图片地址）")
+
+
+@router.get("/devices")
+def list_devices(session: Session = Depends(get_session)) -> dict[str, Any]:
+    devices = session.scalars(select(Device).order_by(Device.sort_order, Device.id)).all()
+    return {"devices": [_device_dict(session, device) for device in devices]}
+
+
+@router.get("/session")
+def admin_session(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """管理端的「我是谁 / 你能干什么」探针。
+
+    前端用它做两件事：① 校验 Token 是否有效；② 探测服务端能力，
+    这样管理界面可以独立发布，不必和某一版后端强绑（缺哪个能力就隐藏对应面板）。
+    """
+    devices = session.scalars(select(Device)).all()
+    state = session.get(PresenceState, 1)
+    return {
+        "ok": True,
+        "stage": 3,
+        "server_time": _now(),
+        "device_count": len(devices),
+        "privacy_mode": bool(state.privacy_mode) if state is not None else False,
+        "capabilities": [
+            "devices",
+            "tokens",
+            "settings",
+            "presence",
+            "controls",
+            "manual",
+            "public_options",
+        ],
+    }
+
+
+@router.post("/devices", status_code=201)
+def create_device(payload: DeviceCreate, session: Session = Depends(get_session)) -> dict[str, Any]:
+    if session.scalars(select(Device).where(Device.slug == payload.slug)).first() is not None:
+        raise bad_request("slug 已存在")
+    now = _now()
+    device = Device(
+        id="dev_" + secrets.token_hex(4),
+        slug=payload.slug,
+        display_name=payload.display_name,
+        kind=payload.kind,
+        platform=payload.platform,
+        enabled=True,
+        visible_public=True,
+        sort_order=payload.sort_order,
+        created_at=now,
+    )
+    session.add(device)
+    session.flush()
+    plaintext, _token = _issue_token(session, device.id, now)
+    session.commit()
+    return {"device": _device_dict(session, device), "token": plaintext}
+
+
+@router.patch("/devices/{device_id}")
+def patch_device(
+    device_id: str, payload: DevicePatch, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    device = session.get(Device, device_id)
+    if device is None:
+        raise not_found("设备不存在")
+    if payload.display_name is not None:
+        device.display_name = payload.display_name.strip()
+    if payload.enabled is not None:
+        device.enabled = payload.enabled
+    if payload.visible_public is not None:
+        device.visible_public = payload.visible_public
+    if payload.sort_order is not None:
+        device.sort_order = payload.sort_order
+    session.commit()
+    return {"device": _device_dict(session, device)}
+
+
+@router.get("/devices/{device_id}/tokens")
+def list_tokens(device_id: str, session: Session = Depends(get_session)) -> dict[str, Any]:
+    device = session.get(Device, device_id)
+    if device is None:
+        raise not_found("设备不存在")
+    return {"tokens": _device_dict(session, device)["tokens"]}
+
+
+@router.post("/devices/{device_id}/tokens", status_code=201)
+def create_token(device_id: str, session: Session = Depends(get_session)) -> dict[str, Any]:
+    device = session.get(Device, device_id)
+    if device is None:
+        raise not_found("设备不存在")
+    now = _now()
+    plaintext, token = _issue_token(session, device.id, now)
+    session.commit()
+    return {
+        "token": plaintext,
+        "token_id": token.id,
+        "prefix": token.prefix,
+        "created_at": token.created_at,
+    }
+
+
+@router.post("/tokens/{token_id}/revoke")
+def revoke_token(token_id: str, session: Session = Depends(get_session)) -> dict[str, Any]:
+    token = session.get(DeviceToken, token_id)
+    if token is None:
+        raise not_found("Token 不存在")
+    if token.revoked_at is None:
+        token.revoked_at = _now()
+        session.commit()
+    return {"ok": True, "token_id": token.id, "revoked_at": token.revoked_at}
+
+
+@router.get("/settings")
+def get_settings(session: Session = Depends(get_session)) -> dict[str, Any]:
+    return {"settings": load_all(session)}
+
+
+@router.put("/settings/{key}")
+def put_setting(
+    key: str, payload: SettingUpdate, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    cleaned = _validate_setting(key, payload.value)
+    row = session.get(Setting, key)
+    now = _now()
+    if row is None:
+        session.add(Setting(key=key, value=cleaned, updated_at=now))
+    else:
+        row.value = cleaned
+        row.updated_at = now
+    session.commit()
+    return {"ok": True, "key": key, "value": cleaned}
+
+
+@router.get("/presence")
+def admin_presence(session: Session = Depends(get_session)) -> dict[str, Any]:
+    state = session.get(PresenceState, 1)
+    if state is None:
+        return {
+            "manual": None,
+            "auto_status": "unknown",
+            "auto_computed_at": 0,
+            "privacy_mode": False,
+        }
+    return {
+        "manual": {
+            "status": state.manual_status,
+            "note": state.manual_note,
+            "until": state.manual_until,
+        }
+        if state.manual_status
+        else None,
+        "auto_status": state.auto_status,
+        "auto_computed_at": state.auto_computed_at,
+        "privacy_mode": state.privacy_mode,
+    }
+
+
+@router.put("/presence/manual")
+def set_manual(payload: ManualStatus, session: Session = Depends(get_session)) -> dict[str, Any]:
+    now = _now()
+    state = ensure_state_row(session, now)
+    state.manual_status = payload.status
+    state.manual_note = _clean_text(payload.note, limit=80) if payload.note else None
+    state.manual_until = payload.until
+    session.commit()
+    return {"ok": True}
+
+
+@router.delete("/presence/manual")
+def clear_manual(session: Session = Depends(get_session)) -> dict[str, Any]:
+    state = ensure_state_row(session, _now())
+    state.manual_status = None
+    state.manual_note = None
+    state.manual_until = None
+    session.commit()
+    return {"ok": True}
+
+
+@router.post("/controls/privacy-mode")
+def set_privacy_mode(
+    payload: PrivacyMode, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    state = ensure_state_row(session, _now())
+    state.privacy_mode = payload.enabled
+    session.commit()
+    return {"ok": True, "privacy_mode": state.privacy_mode}
+
+
+@router.post("/controls/pause-reporting")
+def pause_reporting(
+    payload: PrivacyMode, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """一键停止 / 恢复所有上报（设备 enabled=false 时上报返回 403）。"""
+    devices = session.scalars(select(Device)).all()
+    for device in devices:
+        device.enabled = not payload.enabled
+    session.commit()
+    return {"ok": True, "paused": payload.enabled, "devices": len(devices)}

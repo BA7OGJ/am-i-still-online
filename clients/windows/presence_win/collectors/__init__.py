@@ -1,0 +1,26 @@
+"""Windows 采集器集合：全部实现 core 的 ``Collector`` 协议（key/module/collect）。"""
+
+from __future__ import annotations
+
+from .cpu import CpuCollector
+from .disk import DiskCollector
+from .foreground import ForegroundCollector
+from .guard import collect_guard
+from .last_input import LastInputCollector
+from .memory import MemoryPercentCollector, MemoryUsedMbCollector
+from .network import NetworkCollector
+from .screen_lock import ScreenLockCollector
+from .uptime import UptimeCollector
+
+__all__ = [
+    "CpuCollector",
+    "DiskCollector",
+    "ForegroundCollector",
+    "LastInputCollector",
+    "MemoryPercentCollector",
+    "MemoryUsedMbCollector",
+    "NetworkCollector",
+    "ScreenLockCollector",
+    "UptimeCollector",
+    "collect_guard",
+]

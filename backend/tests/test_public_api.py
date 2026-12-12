@@ -1,0 +1,175 @@
+"""公开接口契约测试。"""
+
+from __future__ import annotations
+
+import time
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import Device, DeviceField
+from tests.conftest import (
+    ADMIN_HEADERS,
+    DeviceAuth,
+    create_device,
+    device_headers,
+    post_fields,
+    public_payload,
+)
+
+
+def _set_all_observed(db: Session, device_id: str, observed_at: int) -> None:
+    rows = db.scalars(select(DeviceField).where(DeviceField.device_id == device_id)).all()
+    for row in rows:
+        row.observed_at = observed_at
+    db.commit()
+
+
+def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
+    now = int(time.time())
+    assert post_fields(
+        client,
+        device,
+        {
+            "screen_locked": False,
+            "last_user_input_at": now - 10,
+            "cpu_percent": 12.5,
+            "network_type": "wired",
+        },
+        seq=1,
+    ).status_code == 201
+
+    payload = public_payload(client)
+    assert set(payload) == {
+        "profile",
+        "presence",
+        "devices",
+        "timeline",
+        "theme",
+        "updated_at",
+    }
+    assert payload["theme"]["accent"].startswith("#")
+    assert payload["profile"]["nickname"]
+    assert payload["presence"]["level"] == "likely_active"
+    assert payload["presence"]["label"] == "很可能正在使用设备"
+    assert payload["presence"]["manual"] is None
+    assert payload["timeline"] is None
+    assert payload["updated_at"] > 0
+
+    card = payload["devices"][0]
+    assert card["id"] == device.id
+    assert card["kind"] == "desktop"
+    assert card["online"] is True
+    assert card["freshness"] == "fresh"
+    assert card["state"] == "active"
+    assert card["state_label"] == "正在使用"
+    assert card["fields"]["network_type"] == "wired"
+
+
+def test_etag_and_304(client: TestClient, device: DeviceAuth) -> None:
+    first = client.get("/api/v1/public/presence")
+    assert first.status_code == 200
+    assert first.headers["Cache-Control"].startswith("public")
+    etag = first.headers["ETag"]
+    assert etag.startswith('W/"')
+
+    second = client.get("/api/v1/public/presence", headers={"If-None-Match": etag})
+    assert second.status_code == 304
+    assert second.content == b""
+
+
+def test_freshness_degrades_to_stale_then_unknown(
+    client: TestClient, device: DeviceAuth, db: Session
+) -> None:
+    now = int(time.time())
+    assert post_fields(
+        client, device, {"screen_locked": False, "cpu_percent": 5.0}, seq=2
+    ).status_code == 201
+    assert public_payload(client)["devices"][0]["freshness"] == "fresh"
+
+    _set_all_observed(db, device.id, now - 200)  # ttl=120s, 仍在 3×ttl 内
+    assert public_payload(client)["devices"][0]["freshness"] == "stale"
+
+    _set_all_observed(db, device.id, now - 1000)  # 超过 3×ttl
+    payload = public_payload(client)
+    assert payload["devices"][0]["freshness"] == "unknown"
+    assert payload["devices"][0]["fields"] == {}
+
+
+def test_offline_device_has_no_state_details(
+    client: TestClient, device: DeviceAuth, db: Session
+) -> None:
+    assert post_fields(
+        client, device, {"screen_locked": False, "cpu_percent": 5.0}, seq=3
+    ).status_code == 201
+    row = db.get(Device, device.id)
+    assert row is not None
+    row.last_seen_at = int(time.time()) - 400
+    db.commit()
+
+    payload = public_payload(client)
+    card = payload["devices"][0]
+    assert card["online"] is False
+    assert card["state"] == "offline"
+    assert card["state_label"] == "离线"
+
+
+def test_hidden_device_is_absent(client: TestClient) -> None:
+    hidden = create_device(client, slug="hidden-device", display_name="隐藏设备")
+    assert (
+        client.patch(
+            f"/api/v1/admin/devices/{hidden.id}",
+            json={"visible_public": False},
+            headers=ADMIN_HEADERS,
+        ).status_code
+        == 200
+    )
+    payload = public_payload(client)
+    assert payload["devices"] == []
+
+
+def test_devices_endpoint(client: TestClient, device: DeviceAuth) -> None:
+    now = int(time.time())
+    assert post_fields(
+        client, device, {"screen_locked": False, "last_user_input_at": now - 5}, seq=4
+    ).status_code == 201
+    response = client.get("/api/v1/public/devices")
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(payload) == {"devices", "privacy_mode", "updated_at"}
+    assert payload["devices"][0]["id"] == device.id
+
+
+def test_requires_no_authentication(client: TestClient) -> None:
+    assert client.get("/api/v1/public/presence").status_code == 200
+    assert client.get("/api/v1/public/devices").status_code == 200
+
+
+def test_unknown_field_never_leaks_to_public(client: TestClient, device: DeviceAuth) -> None:
+    response = post_fields(client, device, {"ssid": "home-wifi"}, seq=5)
+    assert response.status_code == 201
+    assert response.json()["rejected_fields"] == ["ssid"]
+    payload = public_payload(client)
+    assert "ssid" not in payload["devices"][0]["fields"]
+
+
+def test_health_endpoints(client: TestClient) -> None:
+    assert client.get("/healthz").json() == {"status": "ok"}
+    ready = client.get("/readyz")
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ok", "db": "ok"}
+
+
+def test_error_shape_contains_request_id(client: TestClient, device: DeviceAuth) -> None:
+    response = client.post(
+        f"/api/v1/devices/{device.id}/fields",
+        json={"fields": {}},
+        headers=device_headers(device),
+    )
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert set(error) == {"code", "message", "request_id"}
+    assert response.headers["X-Request-Id"] == error["request_id"]
+    # 校验错误不得回显请求值。
+    assert "input" not in error

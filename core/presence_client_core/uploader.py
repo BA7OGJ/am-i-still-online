@@ -40,6 +40,11 @@ OutcomeKind = Literal[
     "clock_skew",
 ]
 
+# 这些 403 只表示「某个通道被服务端关闭」，不代表设备被封禁。
+CHANNEL_DISABLED_CODES: frozenset[str] = frozenset(
+    {"keyboard_disabled", "keyboard_window_invalid"}
+)
+
 
 @dataclass(frozen=True, slots=True)
 class HttpResult:
@@ -197,7 +202,19 @@ class Uploader:
         if status == 401:
             return SendOutcome(kind="unauthorized", status=status, detail="Token 无效或已撤销")
         if status == 403:
-            return SendOutcome(kind="forbidden", status=status, detail="设备已停止上报")
+            # 403 有两种含义，必须区分：
+            # 1) 设备级封禁（enabled=false / 上报已暂停）→ 整个客户端暂停；
+            # 2) 单通道被服务端关闭（如 settings.keyboard.enabled=false）→ 只丢弃这一条，
+            #    不能因为「键盘没开」把心跳和字段全停掉。
+            code = _error_code(result.body)
+            if code in CHANNEL_DISABLED_CODES:
+                return SendOutcome(
+                    kind="invalid", status=status, detail=f"通道被服务端关闭（{code}）"
+                )
+            suffix = f"（{code}）" if code else ""
+            return SendOutcome(
+                kind="forbidden", status=status, detail=f"设备已停止上报{suffix}"
+            )
         if status in (400, 404, 413, 422):
             return SendOutcome(kind="invalid", status=status, detail="请求被拒绝（客户端数据非法）")
         if status == 429:
@@ -213,6 +230,19 @@ def _decode_json(body: bytes) -> object:
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
+
+
+def _error_code(body: bytes) -> str | None:
+    """服务端错误体形如 ``{"error": {"code": ...}}``；取不到返回 None。"""
+    payload = _decode_json(body)
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    if isinstance(error, dict):
+        code = error.get("code")
+        if isinstance(code, str):
+            return code
+    return None
 
 
 def _retry_after(body: bytes) -> int | None:

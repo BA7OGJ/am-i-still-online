@@ -84,6 +84,21 @@ def test_unauthorized_forbidden_invalid_and_ratelimit() -> None:
         assert uploader.send(_item()).kind == expected, status
 
 
+def test_channel_disabled_403_does_not_pause_whole_client() -> None:
+    """服务端关掉某个通道（如 keyboard）时只丢这一条，不能当成设备封禁。"""
+    body = b'{"error": {"code": "keyboard_disabled", "message": "keyboard off"}}'
+    transport = FakeTransport(HttpResult(status=403, body=body))
+    uploader = Uploader(SERVER, "pst_x", transport=transport)
+    outcome = uploader.send(_item())
+    assert outcome.kind == "invalid"
+    assert "keyboard_disabled" in (outcome.detail or "")
+
+    blocked = b'{"error": {"code": "device_disabled", "message": "device off"}}'
+    transport = FakeTransport(HttpResult(status=403, body=blocked))
+    uploader = Uploader(SERVER, "pst_x", transport=transport)
+    assert uploader.send(_item()).kind == "forbidden"
+
+
 def test_rate_limit_accepts_retry_after() -> None:
     transport = FakeTransport(HttpResult(status=429, body=b'{"retry_after": 42}'))
     uploader = Uploader(SERVER, "pst_x", transport=transport)

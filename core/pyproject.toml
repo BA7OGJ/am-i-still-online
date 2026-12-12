@@ -4,16 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "presence-client-core"
-version = "0.1.0"
-description = "Presence 客户端共享核心：配置、脱敏、队列、上报、键盘接收"
+dynamic = ["version"]
+description = "Presence 客户端共享核心：配置校验、本地脱敏、SQLite 队列、防重放上报、本地键盘接收"
+readme = "README.md"
 requires-python = ">=3.11"
+license = { text = "Proprietary" }
+keywords = ["presence", "client", "privacy", "telemetry"]
+classifiers = [
+  "Private :: Do Not Upload",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Typing :: Typed",
+]
 dependencies = [
   "PyYAML==6.0.4",
-  "psutil==7.2.2",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0"]
+dev = ["pytest==9.2.0", "ruff==0.17.7"]
+
+[tool.setuptools.dynamic]
+version = { attr = "presence_client_core.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["presence_client_core*"]

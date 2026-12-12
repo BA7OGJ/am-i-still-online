@@ -1,0 +1,344 @@
+/* 管理台样式 —— 与公开页共用 tokens.css 的色板，但不共用布局：
+   公开页是「给访客看的展示面」，管理台是「给自己用的操作面」，
+   两边独立演进，只有设计令牌共享。 */
+
+body {
+  margin: 0;
+  background: var(--bg-color);
+  color: var(--text);
+  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+/* ---------- 登录 ---------- */
+.adm-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.adm-login .adm-card {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.adm-login h1 {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+}
+
+/* ---------- 外壳 ---------- */
+.adm-shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.adm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.adm-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.adm-brand strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.adm-tabs {
+  display: flex;
+  gap: 4px;
+}
+.adm-tab {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.adm-tab:hover {
+  color: var(--text);
+}
+.adm-tab.on {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* ---------- 卡片与布局 ---------- */
+.adm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.adm-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.adm-card h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin: 0;
+}
+
+.adm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.adm-row-end {
+  justify-content: flex-end;
+}
+.adm-grow {
+  flex: 1;
+  min-width: 160px;
+}
+
+.adm-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.adm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.adm-stat-label {
+  font-size: 11px;
+  color: var(--text-faint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.adm-stat-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.adm-stat-hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* ---------- 控件 ---------- */
+.adm-input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg-color);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  padding: 5px 9px;
+  min-width: 0;
+}
+.adm-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.adm-input-num {
+  width: 72px;
+}
+.adm-input[type="color"] {
+  padding: 2px;
+  width: 44px;
+  height: 30px;
+}
+
+.adm-btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 13px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
+.adm-btn:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.adm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.adm-btn-ghost {
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-dim);
+}
+.adm-btn-danger {
+  border-color: #b4544c;
+  background: color-mix(in srgb, #b4544c 18%, transparent);
+}
+.adm-btn-sm {
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
+.adm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.adm-check-block {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+}
+
+.adm-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+.adm-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* ---------- 提示 ---------- */
+.adm-hint {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin: 0;
+}
+.adm-alert {
+  padding: 9px 12px;
+  border: 1px solid #b4544c;
+  border-radius: 8px;
+  background: color-mix(in srgb, #b4544c 14%, transparent);
+  font-size: 13px;
+  color: #ffd9d4;
+  word-break: break-all;
+}
+.adm-notice {
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 13px;
+  color: var(--text);
+  word-break: break-all;
+}
+.adm-pre {
+  margin: 0;
+  padding: 10px;
+  background: var(--bg-color);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow: auto;
+  max-height: 220px;
+}
+
+/* ---------- 设备 ---------- */
+.adm-devices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.adm-device {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface-2);
+}
+.adm-device-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.adm-device-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+.adm-device-meta {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-tokens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.adm-tokens li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.adm-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  color: var(--text-faint);
+}
+
+@media (max-width: 640px) {
+  .adm-shell {
+    padding: 16px 12px 48px;
+  }
+  .adm-header {
+    align-items: flex-start;
+  }
+}

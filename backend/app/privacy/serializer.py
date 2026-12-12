@@ -1,0 +1,248 @@
+"""公开序列化器（白名单式）。
+
+规则（docs/08 §5）：
+1. 只输出显式列在白名单里的键，不做「排除法」。
+2. 字段级：只输出 `privacy == 'public'` 的字段；新增字段默认 private。
+3. 值为 `unavailable` 或超过 `stale_multiplier × ttl` 时**不输出**，页面显示未知，
+   绝不用旧值冒充新值。
+4. SSE / REST 复用同一个函数（阶段 4 引入 SSE 时同样走这里）。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from app.analysis import engine
+from app.db.models import FieldDefinition
+from app.presence.service import PresenceSnapshot
+
+# 公开设备对象的键白名单（新增键必须同时改这里与 docs/05、08）。
+PUBLIC_DEVICE_KEYS: frozenset[str] = frozenset(
+    {
+        "id",
+        "display_name",
+        "kind",
+        "platform",
+        "online",
+        "freshness",
+        "last_seen_at",
+        "state",
+        "state_label",
+        "fields",
+    }
+)
+
+# 主题只暴露这些键；值与写入时使用同一套校验（禁止任意 CSS/HTML 注入）。
+PUBLIC_THEME_KEYS: tuple[str, ...] = (
+    "accent",
+    "accent2",
+    "background",
+    "background_value",
+    "overlay",
+    "card_opacity",
+)
+
+PII_FORBIDDEN_KEYS: frozenset[str] = frozenset(
+    {
+        "ssid",
+        "bssid",
+        "path",
+        "url",
+        "title",
+        "window_title",
+        "cmdline",
+        "ip",
+        "location",
+        "latitude",
+        "longitude",
+        "text",
+        "keys",
+        "keystrokes",
+        "content",
+    }
+)
+
+
+def _safe_label(labels: Mapping[str, str], key: str, fallback: str) -> str:
+    return labels.get(key, fallback)
+
+
+def public_theme(theme: Mapping[str, Any]) -> dict[str, Any]:
+    """按白名单导出主题；缺失的键不输出，由前端回退到内置默认值。"""
+    return {key: theme[key] for key in PUBLIC_THEME_KEYS if key in theme}
+
+
+def is_online(device: engine.DeviceSnapshot, now: int, thresholds: Mapping[str, int]) -> bool:
+    return not engine.is_offline(device, now, thresholds)
+
+
+def device_freshness(
+    device: engine.DeviceSnapshot, now: int, thresholds: Mapping[str, int]
+) -> str:
+    """fresh / stale / unknown：以最新可展示字段为准。"""
+    displayable = [f for f in device.fields.values() if engine.is_displayable(f, now, thresholds)]
+    if not displayable:
+        return "unknown"
+    newest = min(displayable, key=lambda f: now - f.observed_at)
+    if now - newest.observed_at <= max(1, newest.ttl):
+        return "fresh"
+    return "stale"
+
+
+def _public_field_value(
+    definition: FieldDefinition, field_state: engine.FieldState, options: Mapping[str, bool]
+) -> Any | None:
+    """把字段值转成公开 JSON 值；返回 None 表示不输出该字段。"""
+    value = field_state.value
+    if value is None:
+        return None
+    if definition.value_type == "structured":
+        if not isinstance(value, dict):
+            return None
+        category = value.get("category")
+        if not isinstance(category, str):
+            return None
+        if not options.get("show_app_name", False):
+            # 默认只暴露分类，不暴露应用名（D7）。
+            return {"category": category}
+        display_name = value.get("display_name")
+        payload: dict[str, Any] = {"category": category}
+        if isinstance(display_name, str) and display_name:
+            payload["display_name"] = display_name
+        # 窗口标题：仅在 `public_options.show_window_title` 打开时公开（所有者 2026-12-11 决定）。
+        # 客户端已做本地清洗（黑名单/去路径/截断），服务端再做一次结构校验（ingest/values.py）。
+        if options.get("show_window_title", False):
+            title = value.get("title")
+            if isinstance(title, str) and title:
+                payload["title"] = title
+        return payload
+    return value
+
+
+def build_public_fields(
+    device: engine.DeviceSnapshot,
+    definitions: Mapping[str, FieldDefinition],
+    now: int,
+    thresholds: Mapping[str, int],
+    options: Mapping[str, bool],
+) -> dict[str, Any]:
+    """只遍历字段定义中出现且 privacy=public 的键。"""
+    result: dict[str, Any] = {}
+    for key in sorted(definitions):
+        definition = definitions[key]
+        if definition.privacy != "public":
+            continue
+        field_state = device.field(key)
+        if field_state is None:
+            continue
+        if not engine.is_displayable(field_state, now, thresholds):
+            continue
+        value = _public_field_value(definition, field_state, options)
+        if value is None:
+            continue
+        result[key] = value
+    return result
+
+
+def build_public_device(
+    device: engine.DeviceSnapshot,
+    state: str,
+    labels: Mapping[str, str],
+    definitions: Mapping[str, FieldDefinition],
+    options: Mapping[str, bool],
+    now: int,
+    thresholds: Mapping[str, int],
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": device.id,
+        "display_name": device.display_name,
+        "kind": device.kind,
+        "platform": device.platform,
+        "online": is_online(device, now, thresholds),
+        "freshness": device_freshness(device, now, thresholds),
+        "last_seen_at": device.last_seen_at,
+        "state": state,
+        "state_label": _safe_label(labels, f"device.{state}", state),
+        "fields": build_public_fields(device, definitions, now, thresholds, options),
+    }
+    # 白名单自检：任何越界键在这里就会暴露（测试也会断言）。
+    assert set(payload) <= PUBLIC_DEVICE_KEYS, "公开设备对象出现白名单外的键"
+    return payload
+
+
+def build_public_payload(
+    snapshot: PresenceSnapshot,
+    *,
+    profile: Mapping[str, Any],
+    labels: Mapping[str, str],
+    options: Mapping[str, bool],
+    now: int,
+    thresholds: Mapping[str, int],
+    theme: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    if snapshot.privacy_mode:
+        return build_privacy_payload(snapshot, labels, now, theme)
+
+    devices = [
+        build_public_device(
+            device,
+            snapshot.states[device.id],
+            labels,
+            snapshot.definitions,
+            options,
+            now,
+            thresholds,
+        )
+        for device in snapshot.devices
+    ]
+    level_label = _safe_label(labels, f"presence.{snapshot.level}", snapshot.level)
+    if snapshot.manual is not None:
+        # 手动状态的文案优先展示；颜色沿用映射后的级别。
+        level_label = str(snapshot.manual.get("label") or level_label)
+    payload: dict[str, Any] = {
+        "profile": {
+            "nickname": profile.get("nickname"),
+            "avatar_url": profile.get("avatar_url"),
+            "avatar_text": profile.get("avatar_text"),
+            "bio": profile.get("bio"),
+        },
+        "presence": {
+            "label": level_label,
+            "level": snapshot.level,
+            "contact_hint": snapshot.contact_hint,
+            "tone": snapshot.contact_tone,
+            "manual": snapshot.manual,
+            "computed_at": snapshot.computed_at,
+        },
+        "devices": devices,
+        # 时间轴在阶段 4 实现；当前固定返回 null（不返回空数组，避免暗示「无活动」）。
+        "timeline": None,
+        "theme": public_theme(theme or {}),
+        "updated_at": snapshot.updated_at,
+    }
+    return payload
+
+
+def build_privacy_payload(
+    snapshot: PresenceSnapshot,
+    labels: Mapping[str, str],
+    now: int,
+    theme: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """隐私模式：不返回任何设备数据，也不返回个人资料（主题属于展示配置，保留）。"""
+    return {
+        "privacy_mode": True,
+        "theme": public_theme(theme or {}),
+        "presence": {
+            "label": _safe_label(labels, "presence.private", "隐私模式：暂不展示详细状态"),
+            "level": "private",
+            "contact_hint": None,
+            "tone": "none",
+            "manual": None,
+            "computed_at": snapshot.computed_at,
+        },
+        "devices": [],
+        "timeline": None,
+        "updated_at": now,
+    }

@@ -39,10 +39,16 @@ class QueuedItem:
     created_at: int
 
 
+class QueueClosedError(RuntimeError):
+    """队列已关闭：再写入或读取会明确报错，而不是抛 sqlite3 的底层异常。"""
+
+
 class UploadQueue:
     def __init__(self, path: str | Path, max_items: int = 2880) -> None:
         self._path = Path(path)
         self._max_items = max(1, max_items)
+        self._closed = False
+        self._size_at_close: int | None = None
         if self._path.parent != Path(""):
             self._path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self._path), isolation_level=None)
@@ -50,8 +56,13 @@ class UploadQueue:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(_SCHEMA)
 
+    def _require_open(self) -> None:
+        if self._closed:
+            raise QueueClosedError("队列已关闭")
+
     # ------------------------------------------------------------------ 基础
     def next_seq(self) -> int:
+        self._require_open()
         with self._conn:
             row = self._conn.execute(
                 "SELECT value FROM meta WHERE key = 'next_seq'"
@@ -67,6 +78,7 @@ class UploadQueue:
     def enqueue(
         self, kind: ItemKind, payload: dict[str, Any], *, now: int | None = None
     ) -> QueuedItem:
+        self._require_open()
         if kind not in KINDS:
             raise ValueError(f"未知队列类型：{kind}")
         seq = self.next_seq()
@@ -80,6 +92,7 @@ class UploadQueue:
         return QueuedItem(seq=seq, kind=kind, payload=payload, created_at=created_at)
 
     def pending(self, limit: int) -> list[QueuedItem]:
+        self._require_open()
         rows = self._conn.execute(
             "SELECT seq, kind, payload, created_at FROM items ORDER BY seq LIMIT ?", (limit,)
         ).fetchall()
@@ -96,15 +109,31 @@ class UploadQueue:
         return items
 
     def ack(self, seq: int) -> None:
+        self._require_open()
         with self._conn:
             self._conn.execute("DELETE FROM items WHERE seq = ?", (seq,))
 
     def size(self) -> int:
+        """队列剩余条数。关闭后返回关闭那一刻的快照，**不抛异常**。
+
+        `PresenceClient.shutdown()` 会关队列，而 `status()` 可能在之后被调用
+        （托盘菜单、退出前打印状态等）；那里不应该因为队列已关就崩。
+        """
+        if self._closed:
+            return self._size_at_close or 0
         row = self._conn.execute("SELECT COUNT(*) FROM items").fetchone()
         return int(row[0]) if row is not None else 0
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def close(self) -> None:
+        if self._closed:
+            return
+        self._size_at_close = self.size()
         self._conn.close()
+        self._closed = True
 
     # ------------------------------------------------------------------ 溢出策略
     def _enforce_limit(self) -> None:

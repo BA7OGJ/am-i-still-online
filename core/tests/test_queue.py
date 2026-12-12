@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from presence_client_core.queue import UploadQueue
+from presence_client_core.queue import QueueClosedError, UploadQueue
 
 
 def _queue(tmp_path: Path, max_items: int = 100) -> UploadQueue:
@@ -78,3 +78,32 @@ def test_unknown_kind_rejected(tmp_path: Path) -> None:
         raise AssertionError("应当拒绝未知队列类型")
     finally:
         queue.close()
+
+
+# ------------------------------------------------------------------ 关闭语义
+def test_size_after_close_returns_snapshot(tmp_path: Path) -> None:
+    """关闭后仍能读队列大小：status() 可能在 shutdown 之后被调用。"""
+    queue = _queue(tmp_path)
+    for index in range(3):
+        queue.enqueue("heartbeat", {"observed_at": index}, now=index)
+    assert queue.size() == 3
+    queue.close()
+    assert queue.closed is True
+    assert queue.size() == 3  # 关闭那一刻的快照，不是抛异常
+    queue.close()  # 幂等
+
+
+def test_writes_after_close_raise_clear_error(tmp_path: Path) -> None:
+    queue = _queue(tmp_path)
+    queue.close()
+    for call in (
+        lambda: queue.enqueue("heartbeat", {"observed_at": 1}, now=1),
+        lambda: queue.pending(10),
+        lambda: queue.ack(1),
+        queue.next_seq,
+    ):
+        try:
+            call()
+        except QueueClosedError:
+            continue
+        raise AssertionError("关闭后仍允许操作队列")

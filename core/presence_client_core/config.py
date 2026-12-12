@@ -28,7 +28,8 @@ MODULE_KEYS: tuple[str, ...] = (
     "last_input",
     "uptime",
     "keyboard",
-    # Linux 精简客户端新增（docs/10 范围收缩：只留 uptime / battery / mode / online）。
+    # Linux 精简客户端使用（docs/10 范围收缩为 uptime / battery / mode / online）。
+    # 平台端各自只启用自己支持的模块，核心对模块名保持一致的白名单即可。
     "battery",
     "mode",
     "online",
@@ -48,6 +49,7 @@ _TOP_LEVEL_KEYS = {
     "hidden_apps",
     "default_category",
     "show_unmapped_name",
+    "show_window_title",
     "keyboard",
 }
 _SERVER_KEYS = {"base_url", "device_id", "token_file", "verify_tls", "timeout_seconds"}
@@ -67,16 +69,24 @@ class ConfigError(ValueError):
     """配置非法。"""
 
 
-#: `%VAR%` 是 Windows 写法；`os.path.expandvars` 只在 Windows 上展开它，
-#: 这里自己补一层，让同一份配置在 Linux 与 Windows 上行为一致。
+# 环境变量展开要做成**跨平台一致**的：
+# `os.path.expandvars` 在 Windows 只认 `%VAR%`、在 POSIX 只认 `$VAR`，
+# 而同一份配置可能被两种系统共用（Windows 端默认写 `%APPDATA%\presence\queue.db`），
+# 所以两种写法都在这里各自补一层。
 _WINDOWS_ENV_PATTERN = re.compile(r"%([A-Za-z_][A-Za-z0-9_]*)%")
+_POSIX_ENV_PATTERN = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 
 
 def _expand(path: str) -> str:
-    def _replace(match: re.Match[str]) -> str:
+    def _replace_windows(match: re.Match[str]) -> str:
         return os.environ.get(match.group(1), match.group(0))
 
-    portable = _WINDOWS_ENV_PATTERN.sub(_replace, path)
+    def _replace_posix(match: re.Match[str]) -> str:
+        name = match.group(1) or match.group(2)
+        return os.environ.get(name, match.group(0))
+
+    portable = _WINDOWS_ENV_PATTERN.sub(_replace_windows, path)
+    portable = _POSIX_ENV_PATTERN.sub(_replace_posix, portable)
     return os.path.expanduser(os.path.expandvars(portable))
 
 
@@ -167,6 +177,8 @@ class ClientConfig:
     hidden_apps: frozenset[str] = field(default_factory=frozenset)
     default_category: str = "other"
     show_unmapped_name: bool = False
+    # 默认不读窗口标题；置 true 才会调用 GetWindowTextW，且仍经本地清洗（docs/06 §4）。
+    show_window_title: bool = False
     keyboard: KeyboardConfig = field(default_factory=KeyboardConfig)
 
     @classmethod
@@ -284,6 +296,9 @@ class ClientConfig:
             default_category=default_category,
             show_unmapped_name=_bool(
                 root.get("show_unmapped_name", False), "show_unmapped_name"
+            ),
+            show_window_title=_bool(
+                root.get("show_window_title", False), "show_window_title"
             ),
             keyboard=keyboard,
         )

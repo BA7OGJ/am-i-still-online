@@ -1,0 +1,63 @@
+# presence Windows 客户端示例配置（**不含任何 Token**）
+# 复制到 %APPDATA%\presence\config.yaml 后按需修改。
+#
+# Token 存放：优先写入 Windows Credential Manager（目标名 presence:<device_id>），
+# 失败时回退到 %APPDATA%\presence\token（权限 0600）。配置文件里只放 device_id，
+# 绝不写 Token 明文（写了会直接报 ConfigError）。
+
+server:
+  base_url: https://presence.example.com/api/v1
+  device_id: dev_example
+  # token_file 仅为兼容占位：Token 实际存系统凭据库，不写入本文件。
+  token_file: null
+  verify_tls: true
+  timeout_seconds: 8
+
+# 采集间隔 10 秒：docs/09 §10 要求锁屏后 ≤10 秒上报 screen_locked=true。
+collect_interval_seconds: 10
+heartbeat_seconds: 30
+log_level: info
+
+modules:
+  cpu: true
+  memory: true
+  disk: false # 可选：系统盘使用率，默认关闭
+  gpu: false # 本轮不实现（W1 未定）
+  foreground: true
+  screen_lock: true
+  network: true
+  last_input: true
+  uptime: true
+  keyboard: false # 外部键盘统计接入，默认关闭（见 docs/11）
+
+queue:
+  path: '%APPDATA%\presence\queue.db'
+  max_items: 2880
+  max_backfill: 200
+
+# 前台应用映射：键是可执行文件名（basename），展示名会被清洗，含 / \ : * ? " < > | 会被丢弃。
+app_map:
+  Code.exe:
+    display: VS Code
+    category: work
+  WeChat.exe:
+    display: 微信
+    category: chat
+  chrome.exe:
+    display: Chrome
+    category: browse
+
+# 系统外壳类进程：上报 foreground=null（无可展示前台）。
+hidden_apps:
+  - ShellExperienceHost.exe
+  - StartMenuExperienceHost.exe
+  - SearchHost.exe
+  - LockApp.exe
+
+default_category: other
+show_unmapped_name: false
+
+keyboard:
+  enabled: false
+  listen_host: 127.0.0.1
+  listen_port: 17891

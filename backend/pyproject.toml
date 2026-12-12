@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "presence-server"
+version = "0.1.0"
+description = "Personal Presence Dashboard — 服务端（FastAPI + SQLAlchemy + Alembic）"
+requires-python = ">=3.12"
+# 依赖总数刻意控制在 10 个以内（运行 4 + 开发 5），版本全部锁定。
+dependencies = [
+  "fastapi==0.167.0",
+  "uvicorn==0.56.0",
+  "SQLAlchemy==2.1.10",
+  "alembic==1.20.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "httpx==0.29.0",
+  "ruff==0.17.7",
+  "mypy==2.4.1",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+filterwarnings = ["error::DeprecationWarning:app.*"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+omit = ["app/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# `.pytest_data/` 是测试与冒烟脚本的临时数据目录（已 gitignore），不是源码。
+# 用 extend-exclude 而不是 exclude，避免覆盖 ruff 的默认排除（.venv 等）。
+extend-exclude = [".pytest_data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "C4", "SIM", "RUF"]
+# RUF001/002/003：注释与文案使用中文全角标点是有意为之。
+ignore = ["S101", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108"]
+# FastAPI 的依赖注入惯用写法就是在默认参数里调用 Depends。
+"app/api/*" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+plugins = []
+exclude = ["migrations/"]

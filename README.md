@@ -1,10 +1,115 @@
-# status_linux — Presence Linux 客户端
+# am-i-still-online · 个人状态上报系统
 
-个人状态上报系统的 Linux 端：采集本机少数几项状态 → 队列 → 上报服务端。
-共享核心 `presence_client_core` 放在 `core/`，Linux 实现放在 `linux/`，两者是兄弟目录
-（`linux/pyproject.toml` 里 `pythonpath = ["../core"]` 依赖这个布局，别拆散）。
+一个**由设备所有者自主控制、以隐私保护为核心**的自部署个人状态页：
+朋友打开公开页面，能在几秒内大致判断你现在是否在用手机或电脑、是否适合联系你。
 
-## 采集范围（已收缩，只有四项）
+它**不是**监控系统、不是考勤系统、**不是**键盘记录器。
+
+> 目标与硬约束见 [`agent.md`](agent.md)；实施文档见 [`docs/`](docs/00-README.md)；
+> 跨轮进度与决策见 [`PROGRESS.md`](PROGRESS.md)；界面定制见 [`UI.md`](UI.md)。
+
+---
+
+## 仓库结构
+
+```
+am-i-still-online/
+├── agent.md                  # 项目目标与约束（优先级最高）
+├── PROGRESS.md               # 跨轮进度、决策与偏差
+├── ACCEPTANCE-stage3.md      # 阶段 3 验收报告
+├── UI.md                     # 公开页 / 管理台的 UI 定制说明
+├── README.md                 # 本文件
+├── .env.example              # 服务端环境变量模板（入库，无真实值）
+├── backend/                  # FastAPI 服务端（SQLAlchemy + Alembic + SQLite）
+├── frontend/                 # 两个独立前端入口：公开页 index.html / 管理台 admin.html
+├── core/                     # 客户端共享核心 presence_client_core
+├── linux/                    # Linux 客户端（见下方「Linux 客户端」）
+├── clients/windows/          # Windows 客户端
+├── config/                   # 全局批量配置基线样例
+└── docs/                     # 实施文档 00–18
+```
+
+> `core/` 与 `linux/` 是**兄弟目录**：`linux/pyproject.toml` 里 `pythonpath = ["../core"]`
+> 依赖这个布局，别拆散。Windows 端在 `clients/windows/`，它的 `pythonpath`
+> 同时写了 `../core` 与 `../../core`，本地与仓库两种布局都能跑。
+
+---
+
+## 前置条件
+
+| 组件 | 版本 | 用途 |
+|---|---|---|
+| Python | ≥ 3.12 | 服务端与客户端 |
+| Node.js | ≥ 20 | 前端构建与测试 |
+
+---
+
+## 快速开始
+
+### 1. 服务端
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+
+$env:PRESENCE_DATA_DIR = "..\data"
+$env:PRESENCE_ADMIN_TOKEN = "<换成高熵随机串>"
+.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+启动时自动执行 Alembic 升级与内置字段/设置 seeding（幂等）。
+
+- `http://127.0.0.1:8000/healthz` · `/readyz` · `/docs`
+- 管理接口用 `Authorization: Bearer $env:PRESENCE_ADMIN_TOKEN`
+
+### 2. 前端（两个入口）
+
+```powershell
+cd frontend
+npm install
+npm run dev     # 公开页 http://127.0.0.1:5173/ ；管理台 /admin.html
+```
+
+| 页面 | 地址 | 说明 |
+|---|---|---|
+| 公开页 | `/` | 访客看的状态页，无鉴权 |
+| 管理台 | `/admin.html` | 粘贴管理员 Token 登录；设备、Token、设置、一键控制 |
+
+两个入口**独立打包**，只共享设计令牌（`tokens.css`），互不引用。
+改界面看 [`UI.md`](UI.md)。
+
+### 3. 客户端
+
+**Windows**（`clients/windows`）：
+
+```powershell
+cd clients/windows
+$env:PYTHONPATH = (Resolve-Path '../../core').Path
+..\..\.venv\Scripts\python -m presence_win init --base-url https://<host>/api/v1 `
+    --device-id dev_xxxxxxxx --token pst_xxxxxxxx
+..\..\.venv\Scripts\python -m presence_win run            # 常驻
+..\..\.venv\Scripts\python -m presence_win status         # 本地状态（不含 Token）
+```
+
+子命令：`init` / `run` / `status` / `autostart`。Token 存 Windows Credential Manager，
+**永不写入配置文件**。
+
+**Linux**（`linux`）：
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e core -e linux
+cd linux && pytest && ruff check .
+```
+
+安装脚本 `linux/install.sh`（Debian/Ubuntu/Arch）与 systemd 单元在 `linux/systemd/`。
+
+---
+
+## Linux 客户端
+
+按 `docs/10` 收缩后的范围，**只采四项**：
 
 | 字段 | 来源 | 缺失时 |
 |---|---|---|
@@ -13,42 +118,78 @@
 | `power_mode` | `powerprofilesctl`，回退 ACPI `platform_profile` | `null` |
 | `online` | `/sys/class/net` 是否有非回环网卡 `operstate=up` | `null` |
 
-另有两条**信号**处理（不改动服务端协议）：
+另有两类**信号**处理（不改动服务端协议）：
 
 - **挂起**：logind `PrepareForSleep` → 入队 `offline`（`reason="suspend"`）并 flush；
 - **关机**：logind `PrepareForShutdown` 或 `SIGTERM`/`SIGINT` → flush 后退出。
 
-## 目录
+进度、剩余待办与已知风险见 [`linux/HANDOFF.md`](linux/HANDOFF.md)。
 
-```
-core/                         共享核心：配置、队列、上报、脱敏、键盘接收
-  presence_client_core/
-  tests/
-linux/                        Linux 客户端
-  presence_linux/
-    collectors/               battery.py  power_mode.py  online.py  uptime.py
-    signals.py                logind 监视 + SIGTERM/SIGINT
-    runtime.py                装配与主循环（信号事件统一在主线程处理）
-    cli.py                     init / run / status
-    credentials.py            Secret Service 优先，0600 文件回退
-  tests/
-  config.example.yaml
-  install.sh                  Debian/Ubuntu/Arch
-  systemd/presence-client.service
-  HANDOFF.md                  ← 当前进度与下一步，先看这个
-```
+> 测试规模：**156 个用例**（`test_config` / `test_uptime` / `test_battery` / `test_online` /
+> `test_power_mode` / `test_signals` / `test_cli` / `test_credentials` / `test_runtime`）。
+> 在 Linux 上应全绿；在 Windows 上跑会有 2 条 `0600` 权限断言失败（Windows 没有 POSIX 权限位），
+> 属预期，不是缺陷。
+
+## 共享核心 `core/`
+
+配置严格校验、本地脱敏（进程名映射 + 窗口标题清洗）、SQLite 持久队列、防重放上报、
+本地回环键盘计数接收端。版本 **0.1.2**，改动记录见 [`core/CHANGELOG.md`](core/CHANGELOG.md)，
+职责与硬约束见 [`core/README.md`](core/README.md)。
+
+平台端**不要**复制核心代码：需要平台差异就新增采集器；改核心接口要同时跑三端测试。
+
+---
 
 ## 隐私红线
 
-不采集窗口标题、进程命令行、文件路径、URL、屏幕内容、SSID/BSSID、键盘内容；
-拿不到数据一律上报 `null`，**绝不伪造默认值或复用旧值**。
+- **不上传内容**：键盘只收计数（schema 无字符字段）；窗口标题必须经本地清洗
+  （敏感词黑名单 / 去路径 / 截断 40 字）后才可能公开，且受服务端 `public_options.show_window_title` 二次把关。
+- **不采集**：完整文件路径、进程命令行、浏览器 URL、屏幕内容、SSID/BSSID、短信与通知正文。
+- **不伪造**：拿不到数据一律上报 `null`（`unavailable`），绝不复用旧值或填默认值。
+- **不装钩子**：不使用 `SetWindowsHookEx`、`pynput`、`/dev/input` 等任何键盘钩子。
+- **公开页只读白名单**：字段级 `privacy=public` + 键级白名单，新增字段默认 `private`。
+- **管理 Token** 只存 `sessionStorage`，不写 URL、不进日志。
 
-## 开发
+---
 
-```bash
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e core -e linux            # 或 .venv/bin/python -m pip install -e core
-cd linux && pytest && ruff check .
-```
+## 测试与静态检查
 
-当前进度、剩余待办与已知风险见 [linux/HANDOFF.md](linux/HANDOFF.md)。
+| 位置 | 命令 | 最近结果 |
+|---|---|---|
+| `backend/` | `.venv\Scripts\python -m pytest` | **152 passed** |
+| `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
+| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **49 passed** / 通过 / 两个入口都产出 |
+| `core/` | `pytest` / `ruff check .` | **82 passed** / 全绿 |
+| `linux/` | `pytest` / `ruff check .` | **156 用例**（Linux 上全绿；Windows 上 2 条 0600 断言不适用） |
+| `clients/windows/` | `pytest` / `ruff check .` | **65 passed** / 全绿 |
+
+---
+
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| [`docs/00`](docs/00-README.md) | 文档索引与阅读顺序 |
+| [`docs/03`](docs/03-architecture.md) | 架构与模块划分 |
+| [`docs/05`](docs/05-api-spec.md) | API 规格（公开 / 上报 / 管理） |
+| [`docs/06`](docs/06-client-protocol.md) | 客户端协议与本地脱敏规则 |
+| [`docs/08`](docs/08-privacy-security.md) | 隐私与安全设计（含窗口标题例外条款） |
+| [`docs/09`](docs/09-windows-client.md) / [`docs/10`](docs/10-linux-client.md) | 两端客户端实现说明 |
+| [`docs/13`](docs/13-admin-console.md) | 管理后台 |
+| [`docs/17`](docs/17-testing.md) | 测试矩阵与发布门槛 |
+| [`UI.md`](UI.md) | UI 技术栈与定制指南 |
+
+---
+
+## 版本管理约定
+
+本地开发目录（`presence/`）与仓库布局有一处映射，推送时按此对照：
+
+| 本地 | 仓库 |
+|---|---|
+| `clients/core/` | `core/` |
+| `clients/linux/` | `linux/` |
+| `clients/windows/` | `clients/windows/` |
+| 其余目录与根文件 | 同名 |
+
+`core/` 是共享核心的**唯一**权威位置；`clients/core/` 只是本地工作副本，避免出现两份不同步的核心。

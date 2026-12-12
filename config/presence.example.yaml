@@ -1,0 +1,183 @@
+# presence/config/presence.example.yaml —— 全局批量配置基线样例（入库，不含任何 Token）
+#
+# 用途（docs/13-admin-console.md §4）：
+#   阶段 4 的「导出 / 导入 YAML」会以本结构为准；阶段 3 **还没有导入接口**，
+#   服务端也不会读取本文件。它现在的价值是：
+#     1) 作为配置基线纳入版本管理，阶段 4 直接拿来做导入 schema 的样例；
+#     2) 记录「哪些值是内置默认、哪些是我改过的」，避免改了设置却不知道。
+#
+# 与实现的关系：
+#   - `profile/theme/status_labels/thresholds/retention/keyboard/public_options/heartbeat`
+#     的键名与 `backend/app/db/seed.py::DEFAULT_SETTINGS` 一一对应，
+#     导入时服务端按「未知键拒绝」校验，所以**不要自行新增键名**。
+#   - `devices` 对应 `POST /api/v1/admin/devices`（阶段 3 已可手工创建）。
+#   - `fields` 对应 `field_definitions` 表；内置字段由 seeding 自动创建，
+#     这里只演示「改展示属性」的写法，导入前请确认不要误改隐私级别。
+#   - **本文件不包含、也禁止包含**：设备 Token、管理员 Token、密码、客户端本地路径。
+#
+# 权限建议：chmod 600 presence/config/presence.yaml（若复制为正式文件）。
+
+version: 1
+
+# ---------------------------------------------------------------- 个人资料
+profile:
+  nickname: "森林"
+  avatar_url: null            # http(s) URL 或 null；本地路径不接受
+  avatar_text: "森"
+  bio: "现在可能在忙，发消息我会尽快看"
+
+# ---------------------------------------------------------------- 设备清单
+# slug 唯一；kind ∈ phone|desktop|laptop|other|watch；platform ∈ windows|linux|android|ios|macos|legacy|other
+devices:
+  - slug: windows-desktop
+    display_name: "Windows 主机"
+    kind: desktop
+    platform: windows
+    sort_order: 1
+    visible_public: true
+    enabled: true
+
+  - slug: linux-workstation
+    display_name: "Linux 工作站"
+    kind: desktop
+    platform: linux
+    sort_order: 2
+    visible_public: true
+    enabled: true
+
+  - slug: phone
+    display_name: "手机"
+    kind: phone
+    platform: android
+    sort_order: 0
+    visible_public: true
+    enabled: false            # 阶段 4 手机端接入后再开启
+
+# ---------------------------------------------------------------- 字段展示属性
+# 只列「可能需要调整」的字段；完整内置清单见 backend/app/db/seed.py::BUILTIN_FIELDS。
+# privacy 取值：public（公开页可见）/ private（仅所有者）/ hidden（不接受上报）。
+# 新增字段一律默认 private；把字段改成 public 前先想清楚它会暴露什么。
+fields:
+  - key: foreground
+    label: "前台应用"
+    value_type: structured
+    privacy: public
+    ttl_seconds: 120
+    min_interval_seconds: 15
+
+  - key: network_type
+    label: "网络类型"
+    value_type: enum
+    privacy: public
+    ttl_seconds: 300
+    min_interval_seconds: 60
+
+  - key: memory_used_mb
+    label: "已用内存"
+    value_type: integer
+    privacy: private
+    ttl_seconds: 120
+    min_interval_seconds: 30
+
+  - key: last_user_input_at
+    label: "最近输入时间"
+    value_type: timestamp
+    privacy: private
+    ttl_seconds: 120
+    min_interval_seconds: 15
+
+# ---------------------------------------------------------------- 前台应用映射（下发给客户端）
+foreground:
+  default_category: other
+  show_unmapped_name: false
+  hidden_apps:
+    # Windows 系统外壳
+    - ShellExperienceHost.exe
+    - SearchHost.exe
+    - StartMenuExperienceHost.exe
+    - WindowsTerminal.exe
+    # Linux 桌面外壳
+    - gnome-shell
+    - Xorg
+  app_map:
+    # Windows
+    Code.exe:            { display: "VS Code",     category: work }
+    msedge.exe:          { display: "Edge",        category: browse }
+    WeChat.exe:          { display: "微信",        category: chat }
+    steam.exe:           { display: "Steam",       category: entertainment }
+    # Linux
+    firefox:             { display: "Firefox",     category: browse }
+    code:                { display: "VS Code",     category: work }
+    org.gnome.Nautilus:  { display: "文件管理器",  category: work }
+
+# ---------------------------------------------------------------- 活动判定阈值（docs/07 §6）
+thresholds:
+  offline_after_seconds: 180
+  field_default_ttl_seconds: 120
+  active_kb_1m: 5
+  recent_kb_5m: 10
+  active_input_window_seconds: 120
+  recent_input_window_seconds: 900
+  phone_active_window_seconds: 300
+  phone_recent_window_seconds: 900
+  stale_multiplier: 3
+  event_debounce_seconds: 60
+
+# ---------------------------------------------------------------- 文案（docs/05 §4）
+# 键名必须与 seed.py::DEFAULT_SETTINGS["status_labels"] 一致。
+status_labels:
+  device.active: "正在使用"
+  device.recently_active: "最近使用过"
+  device.idle: "在线但无明显操作"
+  device.locked: "已锁定"
+  device.offline: "离线"
+  device.unknown: "无法判断"
+  presence.likely_active: "很可能正在使用设备"
+  presence.recently_active: "近期使用过设备"
+  presence.no_clear_activity: "目前没有明显活动"
+  presence.unknown: "暂时无法判断"
+  presence.private: "隐私模式：暂不展示详细状态"
+  contact.computer_active: "电脑正在使用，可能会看到消息"
+  contact.phone_active: "现在可能在用手机，可以尝试联系"
+  contact.recently_active: "最近有活动，但目前没有明显操作"
+  contact.no_clear_activity: "目前设备均没有活动"
+  contact.unknown: "状态暂时无法更新"
+  contact.manual_available: "可以联系"
+  contact.manual_busy: "暂时忙碌"
+  contact.manual_resting: "正在休息"
+  contact.manual_later: "稍后再联系"
+  contact.manual_do_not_disturb: "请勿打扰"
+  manual.available: "可以联系"
+  manual.busy: "暂时忙碌"
+  manual.resting: "正在休息"
+  manual.later: "稍后再联系"
+  manual.do_not_disturb: "请勿打扰"
+
+# ---------------------------------------------------------------- 主题（服务端下发，访客只能选内置预设）
+theme:
+  accent: "#7c9cff"
+  accent2: "#a78bfa"
+  background: "gradient"     # gradient | color | image | none
+  background_value: "linear-gradient(135deg, #0b0d12 0%, #141a2e 45%, #1c1430 100%)"
+  overlay: 0.55              # 0–1
+  card_opacity: 0.58         # 0–1
+
+# ---------------------------------------------------------------- 保留策略
+retention:
+  activity_hours: 24
+  ingest_log_hours: 1
+
+# ---------------------------------------------------------------- 键盘统计（默认关闭）
+keyboard:
+  enabled: false
+  window_seconds: 900
+
+# ---------------------------------------------------------------- 公开页开关
+public_options:
+  show_app_name: false       # false = 只显示分类，不显示具体应用名
+  show_timeline: true        # 阶段时间轴未接入前，公开响应 timeline 恒为 null
+  show_keyboard_level: true  # 只显示「活跃/一般/很少」等级，不显示原始计数
+
+# ---------------------------------------------------------------- 心跳
+heartbeat:
+  seconds: 30

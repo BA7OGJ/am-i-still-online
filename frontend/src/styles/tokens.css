@@ -1,0 +1,38 @@
+/* 设计令牌 —— 极简深色。
+   主题色仍由服务端 settings.theme 下发（JS 写入 :root 上的同名变量），
+   这里只放安全默认值与不参与主题化的结构色。 */
+
+:root {
+  --accent: #6ea8fe;
+  --accent-2: #8b8cf0;
+
+  --text: #e7e9ee;
+  --text-dim: #949aa5;
+  --text-faint: #626873;
+
+  /* 结构色：平面、无透明叠层，保证任何背景下对比稳定 */
+  --bg-color: #0a0b0d;
+  --surface: #101216;
+  --surface-2: #0d0f12;
+  --border: #1d2026;
+  --border-strong: #2b2f36;
+
+  /* 保留变量名以免主题下发时缺项（极简版不使用背景图/遮罩） */
+  --bg-image: none;
+  --bg-overlay: transparent;
+  --card-opacity: 1;
+  --card: var(--surface);
+  --card-border: var(--border);
+  --shadow: none;
+
+  --state-active: #3ecf8e;
+  --state-recent: #e0b355;
+  --state-idle: #8b919c;
+  --state-locked: #6b7280;
+  --state-offline: #4a5058;
+  --state-unknown: #8b8cf0;
+
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --duration: 0.15s;
+}
