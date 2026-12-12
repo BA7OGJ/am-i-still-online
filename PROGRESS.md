@@ -405,8 +405,9 @@ core 因此升到 **0.1.2**（见 `core/CHANGELOG.md`）。
 **回归**：backend **167 passed**（mypy 零错误、ruff 全绿）· frontend **58 passed**（tsc 通过、双入口构建成功）·
 core **82 passed** · windows **65 passed** · linux **156 用例**（Windows 上 2 条 `0600` 断言不适用）。
 
-**待推**：适配结果已在工作副本 `presence-push` 暂存（4 个文件：`routes_admin.py`、`docs/06`、`docs/09`、`UI.md`），
-未推送，等所有者确认后 `git push`。
+**已推送**：适配结果 + 本记录共 5 个文件（`routes_admin.py`、`docs/06`、`docs/09`、`UI.md`、`PROGRESS.md`）
+已推送到 `origin/main`，提交 **`2fedb2e`**（`c43218f..2fedb2e`，快进，无强推）。
+推送后核验：`origin/main:linux` 树哈希 `a17aee0c…a687` 推送前后一致（`linux/` 零改动）。
 
 ---
 
