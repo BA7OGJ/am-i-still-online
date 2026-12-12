@@ -47,7 +47,9 @@ class PresenceClient:
         self._queue = queue or UploadQueue(config.queue.path, config.queue.max_items)
         self._keyboard = (
             keyboard_receiver
-            if config.keyboard.enabled and config.modules.get("keyboard", False)
+            if config.keyboard.enabled
+            and config.modules.get("keyboard", False)
+            and config.keyboard.uses_local_receiver
             else None
         )
         self._logger = logger or logging.getLogger("presence.client")
@@ -280,7 +282,10 @@ class PresenceClient:
 def build_keyboard_receiver(
     config: ClientConfig, *, logger: logging.Logger | None = None
 ) -> KeyboardReceiver | None:
+    """只有 ``keyboard.source`` 含 http 时才建本地接收端（keystats 走文件轮询）。"""
     if not config.keyboard.enabled or not config.modules.get("keyboard", False):
+        return None
+    if not config.keyboard.uses_local_receiver:
         return None
     return KeyboardReceiver(config.keyboard, logger=logger)
 

@@ -2,6 +2,33 @@
 
 版本号只在 `presence_client_core/__init__.py` 的 `__version__` 维护，`pyproject.toml` 动态读取。
 
+## [0.1.3] — 2026-12-12
+
+### 新增
+
+- **键盘累计计数换算（`keyboard_counter.py`）**：把外部软件（KeyStats）发布的**当日累计敲击总次数**
+  按采样差值换算成滑动窗口内的次数，输出**两个值**：
+  `active`（窗口内是否达到阈值，默认 60 秒 ≥ 50 次）与 `rate_per_minute`（每分钟速率，两位小数）。
+  - 输入只有整数与时间戳，输出只有布尔值与浮点数：**没有可承载按键名/字符/序列的字段**；
+  - 窗口未跑满、累计计数回退（跨天/外部软件重启）、采样中断 → `available=False`，
+    由调用方上报 unknown，**不用 0 或旧值冒充**；
+  - 同一 `now` 重复调用幂等（多个采集器共用一次采样，不会重复计入）。
+- **配置新键**（`KeyboardConfig`）：`source`（`http|keystats|both`）、`source_path`、
+  `active_threshold_per_minute`（默认 50）、`active_window_seconds`（默认 60，最小 60）；
+  并新增 `uses_local_receiver` / `uses_counter_file` 两个派生属性。
+
+### 变更
+
+- `client.build_keyboard_receiver()` 与 `PresenceClient` 仅在 `keyboard.source` **含 http** 时
+  才创建/启用本地回环接收端（`source: keystats` 时不再占用 17891 端口）。
+  默认值仍是 `http`，老配置行为不变。
+
+### 兼容性
+
+- 新增配置键都有默认值，**老配置无需修改**；`KeyboardConfig` 新增字段排在原有字段之前，
+  以关键字参数构造的调用方不受影响。
+- 测试基线：**110 passed**（0.1.2 为 82），`ruff` 全绿。
+
 ## [0.1.2] — 2026-12-12
 
 ### 修复

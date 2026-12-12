@@ -52,6 +52,14 @@ describe("misc format", () => {
     expect(keyboardLevel(30)).toBe("活跃");
   });
 
+  it("只有键盘活跃布尔值时用它兜底（docs/11 方式 B）", () => {
+    expect(keyboardLevel(null, true)).toBe("活跃");
+    expect(keyboardLevel(null, false)).toBe("很少");
+    expect(keyboardLevel(null, null)).toBeNull();
+    // 有次数时仍以次数为准，布尔值不覆盖等级。
+    expect(keyboardLevel(0, true)).toBe("很少");
+  });
+
   it("时间格式化补零", () => {
     const timestamp = new Date(2026, 0, 1, 9, 5, 0).getTime() / 1000;
     expect(formatClock(timestamp)).toBe("09:05");

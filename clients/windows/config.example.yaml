@@ -57,7 +57,24 @@ hidden_apps:
 default_category: other
 show_unmapped_name: false
 
+# 键盘活动接入（docs/11）。默认关闭：modules.keyboard 与 keyboard.enabled 必须**同时**为 true。
+# 隐私红线：不装键盘钩子、不采集字符/按键名/序列；只读外部软件发布的**当日累计敲击次数**。
+# 输出到服务端只有两个值：keyboard_active（布尔，窗口内是否活跃）与 keyboard_rate_kpm（浮点，次/分钟）。
 keyboard:
   enabled: false
+  # 计数来源：http = 外部软件 POST 到本机回环接收端；keystats = 只读 KeyStats 数据文件；both = 两者都用。
+  source: keystats
+  # KeyStats 数据文件（只读）。source 含 keystats 时生效；留空则用默认路径。
+  # 该文件里还有逐键次数与分应用统计，客户端在解析阶段就丢弃，只取 date 与 keyPresses。
+  source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
+  # 一分钟内累计敲击 ≥ 该值即判定为「活跃」（默认 50）。
+  active_threshold_per_minute: 50
+  # 活跃判定的统计窗口（秒），最小 60。
+  active_window_seconds: 60
+  # 以下只对 source 含 http 的本地接收端有效。
   listen_host: 127.0.0.1
   listen_port: 17891
+  local_key: null
+  window_seconds: 900
+  max_per_second: 5
+  max_age_seconds: 120

@@ -2,7 +2,7 @@
 
 > 本文件是**跨执行窗口的进度与决策记录**。每轮开始先读本文件；若仓库后续启用了 Git，再配合 `git diff` 避免重复劳动。
 > 注：当前 `D:\森林status` **不是 Git 仓库**（`git rev-parse` 失败）。如需版本化请告知，我不擅自 `git init`。
-> 最近更新：2026-12-12（W9：`clients/core` 仓库化整理 + 两个运行问题修复）
+> 最近更新：2026-12-12（W12：键盘状态接入 —— KeyStats 累计计数 → 布尔值 + 浮点数 + Windows 配置 GUI）
 
 ---
 
@@ -10,15 +10,17 @@
 
 | 阶段 | 范围 | 状态 |
 |---|---|---|
-| M0 文档 | `docs/00`–`17` 草案 + `agent.md` | ✅ 完成（草案，待所有者确认决策） |
+| M0 文档 | `docs/00`–`18` 草案 + `agent.md` | ✅ 完成（草案，待所有者确认决策） |
 | 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成并通过测试 |
 | 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建 |
 | 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
-| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **65 passed / Ruff 全绿**；`docs/09` v0.5 与实现同步；验收报告 §4 已补全；**实机验收仍待所有者执行** |
+| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **106 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
+| 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端两个字段 + 配置 GUI | ✅ 完成并通过测试（**实机待验**，见 W12） |
 | 阶段 3 · Linux 客户端 | `linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
 | 阶段 3 · 集成与交付物 | 配置示例、`.env.example`、README、验收报告、docs 同步 | ✅ **完成**（交付物齐全；实机验收与部署属阶段 5） |
 
-**本轮可交付**：服务端 + 前端 + 客户端核心三块，均有自动化测试与命令证据。
+**本轮可交付**：键盘状态接入（KeyStats 文件方式）—— 客户端只读当日累计敲击数，本地输出
+一个布尔值与一个浮点数，接入服务端字段与活动判定；Windows 端提供 tkinter 配置界面。
 
 > 👉 **下一个对话从这里接手**：见文末 §10「交接：下一步该做什么」。
 
@@ -28,7 +30,7 @@
 
 | 编号 | 问题 | 结论 |
 |---|---|---|
-| D2 | 键盘统计软件输出形式 | **尚未确定** → 客户端已实现本地回环 HTTP 接收端；文件轮询方式待软件确定后补（阶段 3 尾部或阶段 4） |
+| D2 | 键盘统计软件输出形式 | **已确定（2026-12-12）**：KeyStats，本地 JSON 文件（`%LOCALAPPDATA%\KeyStats\daily_stats.json`）→ 按 `docs/11` §3.5「方式 B」接入；HTTP 接收端保留，`keyboard.source` 三选一 |
 | D3 | Linux 桌面环境与显示协议 | **GNOME + Wayland** → 前台应用默认 `unavailable`，X11 适配器仍实现以便备用 |
 | SSE | 实时推送位置 | **阶段 4** → 阶段 3 前端使用 15 秒轮询 + ETag |
 | P-1 | 手机平台 | **Android** → 阶段 4 路径，本轮只保留接口与字段 |
@@ -38,6 +40,9 @@
 ---
 
 ## 3. 已完成内容与验收证据
+
+> 本节 3.1–3.4 的数字是**阶段 3 收尾时的快照**（用于说明当时是怎么验的）；
+> 当前权威基线见 §10.2 与 W12（backend 173 / frontend 59 / core 110 / windows 105）。
 
 ### 3.1 服务端 `presence/backend/`
 
@@ -167,19 +172,26 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 | B9 | `init --help` 曾因 help 串里的裸 `%APPDATA%` 直接崩溃 | argparse 会对 help 做 `%` 格式化；本轮改为 `%%APPDATA%%` 并补 `init/run/status/autostart` 四个 `--help` 用例（顶层 `--help` 不展开子命令 help，原有用例漏检） |
 | B10 | `max_backfill` 语义与文档不一致：文档写"其余丢弃"，实现是"留在队列下轮继续补" | 当前**不丢数据**（更保守）；待所有者定是改文档还是改实现（见 `ACCEPTANCE` §6 D3） |
 | B11 | `clients/windows/pyproject.toml` 未声明 `presence-client-core` 依赖 | 实机 `pip install -e` 后仍需 `PYTHONPATH` 指向 `clients/core`；是否改成 `presence-client-core @ file:../core` 待定（`ACCEPTANCE` §6 D4） |
+| B17 | 键盘活动只用**两个**输出：`keyboard_active`（bool，public）与 `keyboard_rate_kpm`（float，**private**） | 布尔值比次数更粗，公开不加剧暴露；速率按「新增字段默认 private」只存储，想公开可在管理台「键值」页 PATCH |
+| B18 | 活动判定新增 `keyboard_active` 证据（与 `keyboard_last_1m` 达阈值同级），并加入 `core_keys` | 阈值只在客户端维护一份，避免服务端与客户端两处阈值漂移；`engine.py` 不重新解释阈值 |
+| B19 | 配置 GUI 用 **tkinter（标准库）**，不引入 PyQt/Web 版 | 遵守「服务端依赖 < 10、客户端不引重依赖」；无 tkinter/无桌面时打印一行中文并返回退出码 2 |
+| B20 | 代码里 `keyboard.source` 默认 `http`（向后兼容），`config.example.yaml` 与 `init` 模板写 `keystats` | 老配置升级后行为不变；新配置直接指向本轮接入的 KeyStats 文件，且键盘默认关闭（双开关） |
+| B21 | 「累计计数」来源无法区分「KeyStats 没运行」与「真的没敲」 | 只保证不伪造：日期不是今天就 unknown；今天已写过的文件停更只会让速率趋 0（判不活跃）。更强语义（查进程）留待需要时再加 |
 
 ---
 
 ## 5. 尚未解决的问题
 
-> 截至 2026-12-11 收尾：docs 同步（`04`/`05`/`06`/`08`/`09`/`10`）与交付物（配置示例、`.env.example`、`README`、验收报告）**均已齐**。
+> 截至 2026-12-12（W12）：docs 同步（`06`/`07`/`09`/`11` 本轮补齐）与交付物（配置示例、`.env.example`、`README`、验收报告）**均已齐**。
 > 下列只剩「需要外部条件」或「需要所有者决定」的事项。
 
 1. **实机验收（只能所有者做）**：VS Code 前台识别、锁屏 ≤10 秒、常驻内存 < 60 MB / 空闲 CPU < 1%、无管理员权限运行；另有 `dwOperStatus=5` 的链路判定与 `Win+L` 实际行为需真机复验。
+   **W12 新增两条**：① 真实 KeyStats 运行时公开页 1 分钟内变「活跃」、停手后回落；② 跨天后第一分钟显示未知（等新基线）而不是 0。
 2. **联调覆盖不全**：Windows 端已做过一轮真实联调（`run --once`、断网入队、恢复补传、409/200 实测）；
    仍未压测 429 限流与 5xx 退避，`docs/17` §2.5、§2.7 的联调细项也未逐条勾。
 3. **B1**：管理接口仍用 `PRESENCE_ADMIN_TOKEN`（阶段 4 换密码登录）—— 待所有者接受。
-4. **D2**：键盘统计软件输出形式未定，因此「文件轮询」接入未开工（本地回环 HTTP 接收端已完成并随双开关启停）。
+4. **D2 已关闭（2026-12-12）**：键盘统计软件确定为 KeyStats，方式 B（只读累计计数文件）已实现；
+   实机验收见 §5 第 1 条同类要求（公开页 1 分钟内变活跃、跨天不报 0）。
 5. **D3**：`max_backfill` 语义对齐（文档写"丢弃"，实现是"留在队列继续补"）—— 改文档还是改实现？
 6. **D4**：`clients/windows` 未把 `presence-client-core` 声明为依赖，实机需 `PYTHONPATH`；是否改成本地路径依赖？
 7. **上报通道形态未定**：是否把 `heartbeat/fields/offline/keyboard` 合并为单一 `POST /api/v1/report`（所有者 2026-12-11 选择"先不定"，故本轮零改动）。
@@ -415,6 +427,113 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W12 · 键盘状态接入（KeyStats 累计计数 → 布尔值 + 浮点数）—— ✅ 完成（2026-12-12）
+
+**所有者要求（本轮红线）**
+
+1. 参考 `C:\Users\21451\Desktop\demo\keyStats`（KeyStats：macOS/Windows 键鼠统计应用）；
+2. **只读当前键盘的总输入计数**，对外输出**只有一个布尔值 + 一个浮点数**；
+3. 布尔值 = 是否活跃，默认「一分钟内累计敲击 ≥ 50 次」；
+4. 浮点数 = 每分钟敲击速率；
+5. 修改 core 的「记录部分」，并把这两个数接入服务端；
+6. Windows 端做一个**配置 GUI**（交子智能体 `kbd-gui` 完成）；
+7. 不动 `linux/`，中文注释文档，隐私红线不放宽。
+
+**数据来源（只读，方式 B）**
+
+KeyStats 的 `daily_stats.json` 字段 | 处理
+---|---
+`date` | 保留（必须等于今天，否则判不可用）
+`keyPresses` | 保留（当日累计敲击总数，唯一计数来源）
+`keyPressCounts`（逐键次数） | **解析阶段丢弃**
+`appStats`（分应用统计） | **解析阶段丢弃**
+其它（鼠标距离/点击…） | 不使用
+
+`json.loads(..., object_pairs_hook=...)` 只让两个标量进入内存，逐键结构在构造对象之前就被丢弃
+（不是"读了不用"，是**根本没有对象**）；纯只读打开，不锁不写，> 4 MB 判不可用。
+
+**core 的「记录部分」（新模块 `core/presence_client_core/keyboard_counter.py`）**
+
+累计值没有事件流，因此按采样差值算窗口：每 10–15 秒读一次累计值 → 取「不晚于 now−窗口」的
+最后一个样本作参考 → `窗口内次数 = 当前 − 参考`，`kpm = 次数 × 60 / 实际跨度`，
+`active = kpm ≥ 阈值`。同一时刻重复调用幂等（两个采集器共用一次采样）。
+
+**以下情况一律 `unavailable`（上报 null），绝不用 0 或旧值冒充**：窗口未跑满、累计计数回退
+（跨天/KeyStats 重启）、文件缺失/非法/非 UTF-8/超大、`date` 不是今天、相邻样本间隔 > 2×窗口。
+
+**接入服务端（两个字段，无新接口）**
+
+| 字段 | 类型 | 隐私 | TTL | 说明 |
+|---|---|---|---|---|
+| `keyboard_active` | boolean | **public** | 120s | 客户端本地判定的「窗口内是否活跃」 |
+| `keyboard_rate_kpm` | float | private | 120s | 每分钟速率（两位小数），只存储不对外 |
+
+- 走普通 `POST /devices/{id}/fields`；字段定义在 `backend/app/db/seed.py`，
+  取值范围在 `app/ingest/values.py::RANGES`（0–100000）；
+- 活动判定：`app/analysis/engine.py` 把 `keyboard_active=true` 当作与 `keyboard_last_1m`
+  达阈值**同级**的 ACTIVE 证据，并把它加入 `core_keys`（有它就不算 unknown）；
+- 公开页：`keyboardLevel()` 在缺少 `keyboard_last_1m` 时用 `keyboard_active` 兜底
+  （true→活跃 / false→很少），仍然只显示等级、不显示次数。
+
+**配置（新键 4 个）**
+
+```yaml
+keyboard:
+  source: keystats              # http | keystats | both（代码默认 http，示例/init 模板为 keystats）
+  source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
+  active_threshold_per_minute: 50   # 1–100000
+  active_window_seconds: 60         # 60–3600
+```
+
+生效条件仍是**双开关**（`modules.keyboard` 与 `keyboard.enabled` 同时为 true）；
+`source` 不含 `http` 时**不启动**本地回环接收端（core 的 `build_keyboard_receiver` 已按此收紧）。
+
+**Windows 配置 GUI（子智能体 `kbd-gui`）**
+
+| 文件 | 作用 |
+|---|---|
+| `presence_win/keyboard_settings.py` | 纯逻辑：`load_draft` / `validate_draft` / `save_draft`（原子写入，坏 YAML 不覆盖，`pst_` 拒绝） |
+| `presence_win/gui.py` | tkinter 窗口（导入不建窗；无 tkinter/无桌面 → 一行中文 + 退出码 2） |
+| `presence_win/cli.py` | 新增子命令 `config-gui`（`--config` 默认与 `run`/`status` 一致）；`init` 模板补 4 个键盘键 |
+| `tests/test_keyboard_settings.py` | 25 个用例（默认值、范围、保留其它段、原子写、坏文件不覆盖、Token 前缀拒绝…） |
+
+GUI 只改 `keyboard` 段与 `modules.keyboard`（一个复选框同写两处），不读不写任何 Token。
+保存为原子写入，坏 YAML 不覆盖；**重新序列化整份 YAML 时只保留文件头注释**（含「Token 不进本文件」
+提醒），段内注释不保留，无改动时完全不重写文件——这是本轮已知取舍，已写进 `docs/09`/`docs/11`。
+
+**改动文件清单（本轮）**
+
+- core：`keyboard_counter.py`（新）、`config.py`、`client.py`、`tests/test_keyboard_counter.py`（新）、`tests/test_config.py`
+- windows：`collectors/keyboard.py`（新）、`collectors/__init__.py`、`runtime.py`、`config.example.yaml`、
+  `keyboard_settings.py`（新）、`gui.py`（新）、`cli.py`、`tests/test_keyboard_collector.py`（新）、`tests/test_keyboard_settings.py`（新）
+- backend：`db/seed.py`、`ingest/values.py`、`analysis/engine.py`、`tests/test_ingest.py`、`tests/test_analysis_engine.py`
+- frontend：`lib/format.ts`、`components/DeviceCard.tsx`、`tests/format.test.ts`
+- docs：`06`、`07`、`09`、`11`；本文件
+
+**回归（同一台机、同一时段）**
+
+| 套件 | 结果 |
+|---|---|
+| `backend/` | **173 passed**（167 → +6）；`ruff` 全绿；`mypy app` 33 files no issues |
+| `frontend/` | **59 passed**（58 → +1）；`tsc --noEmit` 通过；`vite build` 双入口成功 |
+| `clients/core/` | **110 passed**（82 → +28）；`ruff` 全绿 |
+| `clients/windows/` | **106 passed**（65 → +41）；`ruff` 全绿 |
+| `linux/` | **零改动**（另一条线） |
+
+**真实链路冒烟（本地，合成数据）**：喂 0/13/26/39/52 五个采样（间隔 15 秒）→
+前 4 次均为 `unavailable/None`（窗口未跑满），第 60 秒得到
+`keyboard_active=True`、`keyboard_rate_kpm=52.0`；上报 payload 只有这两个值，
+用 `json.dumps` 检查不含任何逐键信息。`presence-client config-gui --help` 退出码 0。
+
+**未完成 / 待所有者**
+
+- ⏸ 实机：真实 KeyStats 运行时，公开页 1 分钟内变「活跃」、停手后回落；
+- ⏸ 实机：跨天后第一分钟显示未知（等新基线），不报 0；
+- 已知取舍：KeyStats 未运行时（今天已写过数据但不再增长）速率会趋近 0 → 判「不活跃」。
+  这是"唯一能看到的事实"，不是伪造；若需要更强语义，下一轮可加「KeyStats 进程存在性」检查。
+
+---
+
 ### N2 · Linux 客户端 `clients/linux/` —— ⏸ 暂缓（D-L1）
 
 - 已完成 30 个文件、**49 passed / ruff 全绿**，详见 `presence/clients/linux/HANDOFF.md` 与 `docs/10` 顶部状态头。
@@ -484,25 +603,26 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ### 10.1 一句话现状
 
-阶段 3 的**服务端 / 公开页 / 管理台 / Windows 客户端 / 客户端核心**全部完成并通过自动化；
+阶段 3 的**服务端 / 公开页 / 管理台 / Windows 客户端 / 客户端核心 / 键盘状态接入**全部完成并通过自动化；
 **Linux 端**由另一条开发线完成（156 用例）并已同步进仓库；仓库已在 GitHub
-（`BA7OGJ/am-i-still-online`，`main` = `9ece33c`）。剩下的都是**阶段 4/5**，以及只有所有者能做的实机验收。
+（`BA7OGJ/am-i-still-online`，`main` = `e2c45c8`）。剩下的都是**阶段 4/5**，以及只有所有者能做的实机验收。
 
 ### 10.2 当前基线（照抄用）
 
 | 套件 | 命令（在对应目录） | 结果 |
 |---|---|---|
-| backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **167 passed** / 全绿 / 33 files no issues |
-| frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **58 passed** / 通过 / 双入口 |
-| core | `..\.venv\Scripts\python -m pytest` | **82 passed** |
-| windows | `..\.venv\Scripts\python -m pytest` | **65 passed** |
+| backend | `.venv\Scripts\python -m pytest` / `-m ruff check .` / `-m mypy app` | **173 passed** / 全绿 / 33 files no issues |
+| frontend | `node node_modules\vitest\vitest.mjs run` / `tsc --noEmit` / `vite build` | **59 passed** / 通过 / 双入口 |
+| core | `..\.venv\Scripts\python -m pytest` | **110 passed** |
+| windows | `..\.venv\Scripts\python -m pytest`（`PYTHONPATH=..\core`） | **106 passed** |
 | linux | `..\.venv\Scripts\python -m pytest` | 156 用例（Windows 上 2 条 `0600` 断言不适用） |
 
 ### 10.3 三条候选路径（按建议顺序）
 
 **A. 实机验收（约 15 分钟，只有你能做）** ← 建议先做
 关掉 `docs/17` §2.5 里还剩的 ⏸：VS Code 前台名是否正确、锁屏 ≤10 秒、常驻内存 < 60 MB / 空闲 CPU < 1%、
-无管理员权限可运行、网络 `dwOperStatus=5` 判定。做完这一项，阶段 3 才算真正盖章。
+无管理员权限可运行、网络 `dwOperStatus=5` 判定；再按 W12 做键盘两条（1 分钟内变活跃/停手回落、跨天不报 0）。
+做完这一项，阶段 3 才算真正盖章。
 
 **B. 收尾决策（各 10 分钟，纯拍板 + 改一两行）**
 - **D3** `max_backfill`：文档写"其余丢弃"，实现是"留队列继续补"——改文档还是改实现？
@@ -530,8 +650,10 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 - presence/UI.md —— 前端技术栈与定制方式
 
 当前事实：
-- 阶段 3 全部完成：backend 167 / frontend 58 / core 82 / windows 65 / linux 156 用例
-- 仓库 https://github.com/BA7OGJ/am-i-still-online（main），本地与远端已同步
+- 阶段 3 全部完成：backend 173 / frontend 59 / core 110 / windows 105 / linux 156 用例
+- 仓库 https://github.com/BA7OGJ/am-i-still-online（main = e2c45c8），本地与远端已同步
+- 键盘状态接入已完成（KeyStats 累计计数 → keyboard_active 布尔 + keyboard_rate_kpm 浮点，
+  Windows 端有 `presence-client config-gui`）；实机验收待做（见 PROGRESS §5 第 1 条）
 - 本地布局 presence/{backend,frontend,clients/{core,linux,windows},docs}
   ↔ 仓库布局 {backend,frontend,core,linux,clients/windows,docs}
 - 推送走工作副本 D:\森林status\presence-push（与仓库同布局），本地 presence/ 不要 git init

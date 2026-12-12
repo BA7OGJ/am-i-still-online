@@ -35,6 +35,10 @@ MODULE_KEYS: tuple[str, ...] = (
     "online",
 )
 LOG_LEVELS = ("debug", "info", "warning", "warn", "error")
+# 键盘计数来源（docs/11 §2）：http = 本地回环接收端；keystats = 只读累计计数文件；both = 两者。
+KEYBOARD_SOURCES: tuple[str, ...] = ("http", "keystats", "both")
+# 活跃判定窗口下限：窗口太短会让「一分钟 50 次」的阈值失去意义。
+MIN_ACTIVE_WINDOW_SECONDS = 60
 MAX_DISPLAY_NAME = 40
 FORBIDDEN_DISPLAY_CHARS = frozenset('\\/:*?"<>|')
 
@@ -56,6 +60,10 @@ _SERVER_KEYS = {"base_url", "device_id", "token_file", "verify_tls", "timeout_se
 _QUEUE_KEYS = {"path", "max_items", "max_backfill"}
 _KEYBOARD_KEYS = {
     "enabled",
+    "source",
+    "source_path",
+    "active_threshold_per_minute",
+    "active_window_seconds",
     "listen_host",
     "listen_port",
     "local_key",
@@ -150,13 +158,35 @@ class QueueConfig:
 
 @dataclass(frozen=True, slots=True)
 class KeyboardConfig:
+    """键盘接入配置（docs/11）。
+
+    ``source`` 决定计数从哪来：
+    - ``http``：外部软件 POST 到本机回环接收端（原有方式）；
+    - ``keystats``：只读 KeyStats 的当日累计计数文件（轮询差值）；
+    - ``both``：两者都开（任一路径有数据即可）。
+    """
+
     enabled: bool = False
+    source: str = "http"
+    source_path: str | None = None
+    active_threshold_per_minute: int = 50
+    active_window_seconds: int = 60
     listen_host: str = "127.0.0.1"
     listen_port: int = 17891
     local_key: str | None = None
     window_seconds: int = 900
     max_per_second: int = 5
     max_age_seconds: int = 120
+
+    @property
+    def uses_local_receiver(self) -> bool:
+        """是否启动本地回环 HTTP 接收端。"""
+        return self.source in ("http", "both")
+
+    @property
+    def uses_counter_file(self) -> bool:
+        """是否轮询外部软件的累计计数文件。"""
+        return self.source in ("keystats", "both")
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,8 +264,32 @@ class ClientConfig:
         listen_host = keyboard_raw.get("listen_host", "127.0.0.1")
         if listen_host != "127.0.0.1":
             raise ConfigError("keyboard.listen_host 只允许 127.0.0.1")
+        source = keyboard_raw.get("source", "http")
+        if source not in KEYBOARD_SOURCES:
+            raise ConfigError(f"keyboard.source 只能是 {list(KEYBOARD_SOURCES)}")
+        source_path_raw = keyboard_raw.get("source_path")
+        if source_path_raw is not None and not isinstance(source_path_raw, str):
+            raise ConfigError("keyboard.source_path 必须是字符串或 null")
+        source_path = _expand(source_path_raw) if source_path_raw else None
+        active_window = _positive_int(
+            keyboard_raw.get("active_window_seconds", 60),
+            "keyboard.active_window_seconds",
+            maximum=3600,
+        )
+        if active_window < MIN_ACTIVE_WINDOW_SECONDS:
+            raise ConfigError(
+                f"keyboard.active_window_seconds 不能小于 {MIN_ACTIVE_WINDOW_SECONDS}"
+            )
         keyboard = KeyboardConfig(
             enabled=_bool(keyboard_raw.get("enabled", False), "keyboard.enabled"),
+            source=str(source),
+            source_path=source_path,
+            active_threshold_per_minute=_positive_int(
+                keyboard_raw.get("active_threshold_per_minute", 50),
+                "keyboard.active_threshold_per_minute",
+                maximum=100_000,
+            ),
+            active_window_seconds=active_window,
             listen_host="127.0.0.1",
             listen_port=_positive_int(
                 keyboard_raw.get("listen_port", 17891), "keyboard.listen_port", maximum=65535

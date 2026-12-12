@@ -20,7 +20,8 @@
 | `screen_locked` | 见第 4 节 | |
 | `network_type` | 适配器与 WLAN API 判断类型，**不读 SSID** | 输出 `wifi` / `wired` / `none` / `unknown`；越界值一律收敛为 `unknown` |
 | `last_user_input_at` | `GetLastInputInfo` | `now - idle_ms` |
-| `keyboard` | 外部统计软件，见 11 | 默认关闭 |
+| `keyboard_active` / `keyboard_rate_kpm` | 只读 KeyStats 当日累计敲击数（`docs/11` §3.5） | 布尔值 public、速率 private；窗口默认 60 秒 / 阈值 50 次 |
+| `keyboard_last_1m` 等 | 外部软件 HTTP 推送（`docs/11` 方式 A） | 与上面是两条独立来源，由 `keyboard.source` 选择 |
 
 ## 3. 前台应用识别
 
@@ -56,9 +57,31 @@ GetForegroundWindow()
 
 采集周期由 `collect_interval_seconds` 控制；要满足锁屏后 ≤10 秒上报，配置必须设为 10 秒或更短，并考虑上报网络与队列延迟。当前尚未实现首选的 `WTSRegisterSessionNotification` 事件驱动方案，列为后续增强。
 
-## 5. 键盘统计接入
+## 5. 键盘活动接入
 
-见 `11-keyboard-stats.md`。默认方式：本地回环 HTTP `http://127.0.0.1:17891/counts`，由外部统计软件 POST 聚合计数。只有 `modules.keyboard: true` 且 `keyboard.enabled: true` 时，客户端才在运行时启动接收端；关闭任一开关都不监听端口。客户端**不安装任何键盘钩子**。
+见 `11-keyboard-stats.md` 与 `11` §3.5。两条来源由 `keyboard.source` 选择，**两条都要求
+`modules.keyboard: true` 且 `keyboard.enabled: true`**（同时为真才生效）：
+
+| `keyboard.source` | 实现 | 说明 |
+|---|---|---|
+| `http`（代码默认） | `presence_client_core.keyboard_ingest.KeyboardReceiver` | 只监听 `127.0.0.1:17891/counts`，由外部软件 POST 聚合计数 |
+| `keystats` | `presence_win.collectors.keyboard` | 只读 `%LOCALAPPDATA%\KeyStats\daily_stats.json` 的 `keyPresses` 累计值，本地算差值 |
+| `both` | 上面两者 | 任一路径有数据即可 |
+
+方式 B 的输出**只有两个值**：`keyboard_active`（布尔，默认 60 秒内 ≥ 50 次）与
+`keyboard_rate_kpm`（浮点，次/分钟）。读取在 `json` 解析阶段就丢弃 `keyPressCounts`（逐键次数）
+与 `appStats`（分应用统计），客户端**不安装任何键盘钩子**、不接触字符或按键序列。
+
+图形配置（无需手改 YAML）：
+
+```powershell
+presence-client config-gui            # tkinter 窗口，改 keyboard 段 + modules.keyboard
+presence-client config-gui --config <path>
+```
+
+界面校验：`source` 三选一、阈值 1–100000、窗口 60–3600、选 KeyStats 时路径不能为空、
+路径里出现 `pst_` 直接拒绝；保存为原子写入（`*.tmp` + `os.replace`），坏 YAML 不覆盖。
+保存会重新序列化整份 YAML：**文件头注释保留（含 Token 提醒），段内注释不保留**；无改动不重写。
 
 ## 6. 托盘与交互
 
@@ -92,11 +115,15 @@ clients/windows/
 ├── presence_win/
 │   ├── __main__.py / __init__.py
 │   ├── win32.py
-│   ├── collectors/ (cpu, memory, disk, foreground, screen_lock, network, last_input, uptime, guard)
+│   ├── collectors/ (cpu, memory, disk, foreground, screen_lock, network, last_input, uptime,
+│   │                keyboard ← KeyStats 累计计数, guard)
 │   ├── runtime.py / cli.py
+│   ├── keyboard_settings.py  # 键盘配置的纯逻辑（读写/校验，无 tkinter）
+│   ├── gui.py                # 键盘接入配置窗口（tkinter；导入时不建窗）
 │   ├── credentials.py / tray.py / autostart.py
 ├── launcher.py            # PyInstaller 预留入口（本轮未打包；源码入口是包内相对导入，不能直接当脚本）
-├── tests/ (conftest.py + collectors/config/credentials/runtime_cli/foreground_privacy)
+├── tests/ (conftest.py + collectors/config/credentials/runtime_cli/foreground_privacy
+│           + keyboard_collector/keyboard_settings)
 ├── pyproject.toml
 └── config.example.yaml
 ```
@@ -128,3 +155,4 @@ clients/windows/
 | v0.3 | 2026-12-11 | `network_type` 补全第四值 `unknown`；§9 目录补 `launcher.py`（打包预留入口）。实测基线：pytest **61 passed**、ruff 全绿；同轮修掉 `init --help` 因 help 串裸 `%APPDATA%` 触发的 argparse 崩溃。 |
 | v0.4 | 2026-12-11 | §3 补窗口标题分支：`show_window_title: true` 时才调 `GetWindowTextW`，经 `sanitize_window_title` 清洗后作为 `foreground.title` 上报；标题关键词仅在本机纠偏分类 |
 | v0.5 | 2026-12-12 | §2 `gpu_percent` 行改为「服务端已于 2026-12-12 移除该字段」：`backend/app/db/seed.py` 不再内置，启动时会清理已删除的内置字段；客户端无采集器，`modules.gpu` 为保留项，启用也不上报。 |
+| v0.6 | 2026-12-12 | §2/§5 新增键盘活动接入（`docs/11` 方式 B）：只读 KeyStats `daily_stats.json` 的当日累计 `keyPresses`，本地换算成 `keyboard_active`（bool, public）与 `keyboard_rate_kpm`（float, private）；`keyboard.source` 三选一，`config-gui` 提供图形配置；§9 目录补 `collectors/keyboard.py`、`keyboard_settings.py`、`gui.py` 与两个测试文件。 |

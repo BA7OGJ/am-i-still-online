@@ -92,8 +92,17 @@ $env:PYTHONPATH = (Resolve-Path '../../core').Path
 ..\..\.venv\Scripts\python -m presence_win status         # 本地状态（不含 Token）
 ```
 
-子命令：`init` / `run` / `status` / `autostart`。Token 存 Windows Credential Manager，
+子命令：`init` / `run` / `status` / `autostart` / `config-gui`。Token 存 Windows Credential Manager，
 **永不写入配置文件**。
+
+**键盘状态接入**（`docs/11` §3.5）：默认关闭。启用后客户端**只读** KeyStats 的
+`%LOCALAPPDATA%\KeyStats\daily_stats.json` 里的**当日累计敲击总次数**，在本地换算成
+`keyboard_active`（布尔，默认 60 秒内 ≥ 50 次）与 `keyboard_rate_kpm`（浮点，次/分钟）两个值上报；
+逐键次数与分应用统计在解析阶段就被丢弃，**不装任何键盘钩子**。
+
+```powershell
+..\..\.venv\Scripts\python -m presence_win config-gui     # 图形配置（tkinter，无需手改 YAML）
+```
 
 **Linux**（`linux`）：
 
@@ -133,8 +142,8 @@ cd linux && pytest && ruff check .
 ## 共享核心 `core/`
 
 配置严格校验、本地脱敏（进程名映射 + 窗口标题清洗）、SQLite 持久队列、防重放上报、
-本地回环键盘计数接收端。版本 **0.1.2**，改动记录见 [`core/CHANGELOG.md`](core/CHANGELOG.md)，
-职责与硬约束见 [`core/README.md`](core/README.md)。
+本地回环键盘计数接收端、累计计数→活跃判定的换算（`keyboard_counter`）。版本 **0.1.3**，
+改动记录见 [`core/CHANGELOG.md`](core/CHANGELOG.md)，职责与硬约束见 [`core/README.md`](core/README.md)。
 
 平台端**不要**复制核心代码：需要平台差异就新增采集器；改核心接口要同时跑三端测试。
 
@@ -147,6 +156,9 @@ cd linux && pytest && ruff check .
 - **不采集**：完整文件路径、进程命令行、浏览器 URL、屏幕内容、SSID/BSSID、短信与通知正文。
 - **不伪造**：拿不到数据一律上报 `null`（`unavailable`），绝不复用旧值或填默认值。
 - **不装钩子**：不使用 `SetWindowsHookEx`、`pynput`、`/dev/input` 等任何键盘钩子。
+  累计计数方式（KeyStats）只读**当日累计敲击总数**，逐键次数与分应用统计在解析阶段丢弃。
+- **只输出聚合结论**：键盘对外只有 `keyboard_active`（布尔）与 `keyboard_rate_kpm`（浮点，默认私有），
+  不含任何键名、字符、序列或单次事件。
 - **公开页只读白名单**：字段级 `privacy=public` + 键级白名单，新增字段默认 `private`。
 - **管理 Token** 只存 `sessionStorage`，不写 URL、不进日志。
 
@@ -156,12 +168,12 @@ cd linux && pytest && ruff check .
 
 | 位置 | 命令 | 最近结果 |
 |---|---|---|
-| `backend/` | `.venv\Scripts\python -m pytest` | **167 passed** |
+| `backend/` | `.venv\Scripts\python -m pytest` | **173 passed** |
 | `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
-| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **58 passed** / 通过 / 两个入口都产出 |
-| `core/` | `pytest` / `ruff check .` | **82 passed** / 全绿 |
+| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **59 passed** / 通过 / 两个入口都产出 |
+| `core/` | `pytest` / `ruff check .` | **110 passed** / 全绿 |
 | `linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
-| `clients/windows/` | `pytest` / `ruff check .` | **65 passed** / 全绿 |
+| `clients/windows/` | `pytest` / `ruff check .` | **106 passed** / 全绿 |
 
 ---
 
@@ -193,3 +205,18 @@ cd linux && pytest && ruff check .
 | 其余目录与根文件 | 同名 |
 
 `core/` 是共享核心的**唯一**权威位置；`clients/core/` 只是本地工作副本，避免出现两份不同步的核心。
+
+---
+
+## 本地工作目录说明
+
+本文件描述的是**仓库布局**。本地工作副本 `presence/` 的目录名对应关系：
+
+| 本地 | 仓库 |
+|---|---|
+| `clients/core/` | `core/` |
+| `clients/linux/` | `linux/` |
+| `clients/windows/` | `clients/windows/` |
+| `backend/`、`frontend/`、`docs/`、`config/`、`demo/` | 同名 |
+
+推送走工作副本 `D:\森林status\presence-push`（与仓库同布局），不要直接在本目录 `git init`。

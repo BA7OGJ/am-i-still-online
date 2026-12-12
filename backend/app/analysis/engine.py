@@ -119,6 +119,7 @@ def device_state(device: DeviceSnapshot, now: int, thresholds: Mapping[str, int]
         "screen_on",
         "last_user_input_at",
         "keyboard_last_1m",
+        "keyboard_active",
         "foreground",
     )
     if not any(key in fresh for key in core_keys):
@@ -137,6 +138,11 @@ def device_state(device: DeviceSnapshot, now: int, thresholds: Mapping[str, int]
     if kb1 is not None and isinstance(kb1.value, int) and kb1.value >= _threshold(
         thresholds, "active_kb_1m"
     ):
+        return "active"
+    # 键盘活跃布尔值（docs/11 方式 B）：客户端已按「窗口内是否达到阈值」在本地判定，
+    # 服务端只需把它当作与 keyboard_last_1m 同级的证据，不重复解释阈值。
+    kb_active = fresh.get("keyboard_active")
+    if kb_active is not None and kb_active.value is True:
         return "active"
     if last_input_value is not None and now - last_input_value <= _threshold(
         thresholds, "active_input_window_seconds"

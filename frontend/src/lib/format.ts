@@ -50,12 +50,22 @@ export const NETWORK_LABELS: Record<string, string> = {
   unknown: "网络未知",
 };
 
-/** 键盘只展示等级，不展示具体次数（docs/12 §3）。 */
-export function keyboardLevel(count: number | null): string | null {
-  if (count === null) return null;
-  if (count >= 30) return "活跃";
-  if (count >= 5) return "一般";
-  return "很少";
+/** 键盘只展示等级，不展示具体次数（docs/12 §3）。
+ *
+ * 优先用键盘子通道的 1 分钟次数；没有次数但有客户端本地判定的布尔值
+ * （`keyboard_active`，docs/11 §2 方式 B）时退回到它，避免整块显示「—」。
+ */
+export function keyboardLevel(
+  count: number | null,
+  active: boolean | null = null,
+): string | null {
+  if (count !== null) {
+    if (count >= 30) return "活跃";
+    if (count >= 5) return "一般";
+    return "很少";
+  }
+  if (active === null) return null;
+  return active ? "活跃" : "很少";
 }
 
 export function asNumber(value: FieldValue): number | null {

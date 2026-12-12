@@ -53,6 +53,12 @@ BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None
         None,
         "keyboard",
     ),
+    # 键盘活动接入（docs/11 §2 方式 B）：客户端只读外部软件的**当日累计计数**，
+    # 本地算出「窗口内是否活跃」与「每分钟速率」两个值上报。
+    # 布尔值公开（粒度比次数更粗，与公开页只展示等级的设计一致）；
+    # 速率按「新增字段默认 private」只存储、不对外展示。
+    ("keyboard_active", "键盘活跃", "boolean", "public", 120, 15, None, "keyboard"),
+    ("keyboard_rate_kpm", "键盘速率", "float", "private", 120, 15, "次/分", "keyboard"),
 )
 
 FIELD_ENUMS: dict[str, list[str]] = {

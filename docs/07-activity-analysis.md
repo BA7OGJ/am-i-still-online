@@ -27,7 +27,9 @@
 | `online` / 心跳新鲜度 | heartbeat / fields | 超过 `offline_after` 视为 offline |
 | `screen_locked` | 客户端 | 超过 `ttl` 视为 unknown |
 | `last_user_input_at` | 客户端（系统输入时间） | 不做过期，但参与计算时距离越远权重越低 |
-| `keyboard.last_1m / 5m / 15m` | 键盘统计 | 键盘模块关闭时视为不可用，**不影响其他判断** |
+| `keyboard.last_1m / 5m / 15m` | 键盘统计（HTTP 推送） | 键盘模块关闭时视为不可用，**不影响其他判断** |
+| `keyboard_active` | 键盘统计（累计计数，`docs/11` 方式 B） | 客户端本地已按阈值判定；超过 `ttl` 视为不可用 |
+| `keyboard_rate_kpm` | 键盘统计（同上，`private`） | 只用来看趋势/排错，**不参与**判定，也不对外展示 |
 | `foreground` 存在性 | 客户端 | 为 `null`（隐藏应用）时不作为证据 |
 | `screen_on`（手机） | 客户端 | 同上 |
 
@@ -48,9 +50,12 @@ function device_state(d, now, T):
 
     kb1 = d.keyboard.last_1m   if fresh else null
     kb5 = d.keyboard.last_5m   if fresh else null
+    kb_active = d.keyboard_active if fresh else null     # docs/11 方式 B（本地判定）
     last_input = d.last_user_input_at if fresh else null
 
     if kb1 is not null and kb1 >= T.active_kb_1m:
+        return ACTIVE
+    if kb_active == true:
         return ACTIVE
     if last_input and (now - last_input) <= T.active_input_window:
         return ACTIVE
@@ -66,6 +71,9 @@ function device_state(d, now, T):
 **关键分支说明**：
 
 - `ACTIVE` 需要"键盘有量"或"最近输入"二者之一；仅"屏幕亮 + 前台存在"**不足以**判为 active。
+- `keyboard_active` 是客户端用累计计数在本地算出的布尔值（`docs/11` 方式 B）：服务端把它当作与
+  `keyboard.last_1m` 达到阈值**同级**的证据，两者任一成立即为 `ACTIVE`；阈值只在客户端维护一份，
+  服务端不重复解释，避免两处阈值漂移。
 - 键盘模块未启用时，只依赖 `last_user_input_at`，这是有意的降级，文案上不会因此误报。
 - 手机没有键盘统计，手机的 `active` 判定依赖 `screen_on` 与前台变化的组合（见第 5 节）。
 

@@ -8,6 +8,7 @@ Presence 客户端的**共享核心**：Windows 与 Linux 两个采集端都依�
 ─────────────────   ───────────────────────────   ──────────────
 Win32 / X11 / psutil  →  config → sanitizer → queue → uploader  →  POST /api/v1/devices/{id}/*
 键盘统计软件 ──HTTP──→  keyboard_ingest（本地回环接收端）
+键盘统计软件 ──文件──→  keyboard_counter（累计计数 → 布尔值 + 速率）
 ```
 
 ## 职责
@@ -19,9 +20,12 @@ Win32 / X11 / psutil  →  config → sanitizer → queue → uploader  →  POS
 | `queue.py` | SQLite 持久队列、`seq` 单调递增、溢出时先丢最旧心跳 | 不重试（重试由 `client.py` 编排） |
 | `uploader.py` | 防重放头（`X-Timestamp`/`X-Nonce`）、状态码分类、时钟校正 | 不做业务判定 |
 | `keyboard_ingest.py` | 本地回环 HTTP 接收端，只接受 `kbd-count/v1` 的数字计数 | 不接收任何字符 |
+| `keyboard_counter.py` | 累计敲击总数 → 滑动窗口次数 → `active` 布尔 + `rate_per_minute` 浮点 | 不接触键名/字符/序列；不猜（基线不足即 unknown） |
 | `client.py` | 采集→聚合→入队→补传主循环、暂停/退避策略 | 不做状态推断（服务端负责） |
 | `models.py` | `Collector` 协议与 `CollectResult` | — |
 | `logging.py` | 日志脱敏（`pst_*`、`Bearer *`） | — |
+
+当前基线：**110 passed**、`ruff` 全绿。
 
 ## 硬约束（改代码前必读）
 
@@ -31,6 +35,9 @@ Win32 / X11 / psutil  →  config → sanitizer → queue → uploader  →  POS
 4. **队列不丢离线事件**：溢出只丢最旧心跳（`test_offline_item_is_never_dropped_first`）。
 5. **新增配置键必须同时改 `_TOP_LEVEL_KEYS`**，否则老配置会被判为未知键。
    这是刻意的：宁可启动失败，也不要静默忽略写错的配置。
+6. **累计计数只取总量**：`keyboard_counter` 的输入只有「当日累计敲击总数」这一个整数；
+   外部数据文件里的逐键次数（`keyPressCounts`）与分应用统计（`appStats`）必须在
+   `json` 的 `object_pairs_hook` 阶段丢弃，不得进入变量、队列或日志。
 
 ## 安装与测试
 
@@ -44,7 +51,7 @@ cd presence/clients/core
 ..\..\backend\.venv\Scripts\python -m ruff check .
 ```
 
-当前基线：**82 passed**、`ruff` 全绿。
+当前基线：**110 passed**、`ruff` 全绿。
 
 ## 被谁使用
 

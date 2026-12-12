@@ -71,7 +71,10 @@ function ComputerBody({ device }: { device: PublicDevice }) {
   const charging = asBoolean(device.fields["charging"]);
   const network = asString(device.fields["network_type"]);
   const powerMode = asString(device.fields["power_mode"]);
-  const keyboard = keyboardLevel(asNumber(device.fields["keyboard_last_1m"]));
+  const keyboard = keyboardLevel(
+    asNumber(device.fields["keyboard_last_1m"]),
+    asBoolean(device.fields["keyboard_active"]),
+  );
   const uptime = fmtUptime(asNumber(device.fields["uptime_seconds"]));
 
   return (

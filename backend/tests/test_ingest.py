@@ -302,6 +302,44 @@ def test_keyboard_ok_when_enabled(
     assert "keyboard_last_15m" not in fields
 
 
+# ------------------------------------------- 键盘活动（docs/11 §2 方式 B，累计计数）
+
+
+def test_keyboard_activity_fields_from_counter_file(
+    client: TestClient, device: DeviceAuth, db: Session
+) -> None:
+    """客户端本地算出的布尔值与速率能入库；速率默认 private，不对外输出。"""
+    response = post_fields(
+        client,
+        device,
+        {"keyboard_active": True, "keyboard_rate_kpm": 62.5},
+        seq=40,
+    )
+    assert response.status_code == 201, response.text
+    assert {"keyboard_active", "keyboard_rate_kpm"} <= _field_keys(db, device.id)
+
+    fields = public_payload(client)["devices"][0]["fields"]
+    assert fields["keyboard_active"] is True
+    # 「新增字段默认 private」：速率只存储、不展示，想公开需 PATCH 字段隐私。
+    assert "keyboard_rate_kpm" not in fields
+
+
+def test_keyboard_activity_rate_must_be_numeric(
+    client: TestClient, device: DeviceAuth
+) -> None:
+    response = post_fields(client, device, {"keyboard_rate_kpm": "62.5"}, seq=41)
+    assert response.status_code == 422
+
+
+def test_keyboard_activity_rate_out_of_range_rejected(
+    client: TestClient, device: DeviceAuth
+) -> None:
+    response = post_fields(client, device, {"keyboard_rate_kpm": -1}, seq=42)
+    assert response.status_code == 422
+    response = post_fields(client, device, {"keyboard_active": "true"}, seq=43)
+    assert response.status_code == 422
+
+
 def test_keyboard_rejects_string_field(client: TestClient, device: DeviceAuth, db: Session) -> None:
     _enable_keyboard(client)
     headers = device_headers(device)

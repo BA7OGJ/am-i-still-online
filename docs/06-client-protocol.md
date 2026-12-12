@@ -158,12 +158,17 @@ queue:
   max_items: 2880
   max_backfill: 200
 
-keyboard:               # 仅当 modules.keyboard=true 才监听
+keyboard:               # 与 modules.keyboard 同时为 true 才生效
   enabled: false
+  source: http              # http | keystats | both（keystats = 只读 KeyStats 累计计数文件）
+  source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
+  active_threshold_per_minute: 50   # 1–100000
+  active_window_seconds: 60         # 60–3600（窗口太短会让阈值失去意义）
   listen_host: "127.0.0.1"   # 只允许回环
   listen_port: 17891
   window_seconds: 900
   max_per_second: 5
+  max_age_seconds: 120
 
 app_map: { ... }        # 见第 4 节
 hidden_apps: [ ... ]
@@ -208,4 +213,5 @@ Token 不写入配置文件，而是放在系统凭据存储（Windows：Credent
 |---|---|
 | 2026-12-11 | §4 前台标题从「丢弃」改为「默认不读 + 清洗后可选上报」（show_window_title，默认 false） |
 | 2026-12-12 | 服务端移除 `gpu_percent` 字段（`backend/app/db/seed.py` 不再内置，启动时清理已删除的内置字段）；客户端 `modules.gpu` 改为保留项（无采集器，开启不上报）。§9 示例注释同步。 |
+| 2026-12-12 | §9 键盘配置新增 `source` / `source_path` / `active_threshold_per_minute` / `active_window_seconds` 四个键（docs/11 §3.5 方式 B：只读 KeyStats 累计计数，本地算布尔值与速率）；生效条件仍为 `modules.keyboard` 与 `keyboard.enabled` 同时为 true。 |
 

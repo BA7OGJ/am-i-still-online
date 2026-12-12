@@ -28,6 +28,7 @@ from .collectors import (
     NetworkCollector,
     ScreenLockCollector,
     UptimeCollector,
+    build_keyboard_collectors,
 )
 from .win32 import Win32API
 
@@ -65,6 +66,9 @@ def build_collectors(
     for module in UNSUPPORTED_MODULES:
         if config.modules.get(module, False):
             log.warning("模块 %s 本轮未实现（W1 未定），已忽略", module)
+    # 键盘活动（docs/11 方式 B）：只有 keyboard.source 含 keystats 时才加这两个采集器，
+    # 双开关（modules.keyboard + keyboard.enabled）由工厂内部把关。
+    candidates.extend(build_keyboard_collectors(config))
     return [item for item in candidates if config.modules.get(item.module, False)]
 
 

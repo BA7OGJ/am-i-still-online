@@ -117,6 +117,37 @@ def test_recently_active_when_keyboard_below_active_threshold() -> None:
     assert engine.device_state(device, NOW, T) == "recently_active"
 
 
+def test_active_via_keyboard_active_boolean() -> None:
+    """键盘活跃布尔值（docs/11 方式 B）单独就能把设备判为 active。"""
+    device = snapshot(
+        {
+            "screen_locked": field("screen_locked", False),
+            "keyboard_active": field("keyboard_active", True),
+        }
+    )
+    assert engine.device_state(device, NOW, T) == "active"
+
+
+def test_keyboard_active_false_is_not_active_evidence() -> None:
+    device = snapshot(
+        {
+            "screen_locked": field("screen_locked", False),
+            "keyboard_active": field("keyboard_active", False),
+        }
+    )
+    assert engine.device_state(device, NOW, T) == "idle"
+
+
+def test_stale_keyboard_active_boolean_is_ignored() -> None:
+    device = snapshot(
+        {
+            "screen_locked": field("screen_locked", False),
+            "keyboard_active": field("keyboard_active", True, age=121),
+        }
+    )
+    assert engine.device_state(device, NOW, T) != "active"
+
+
 def test_active_via_last_input_exact_window() -> None:
     device = snapshot(
         {

@@ -230,6 +230,7 @@ GET /api/v1/public/presence
         "cpu_percent": 12.5,
         "memory_percent": 61.2,
         "keyboard_last_1m": 41,
+        "keyboard_active": true,
         "uptime_seconds": 86412
       }
     },

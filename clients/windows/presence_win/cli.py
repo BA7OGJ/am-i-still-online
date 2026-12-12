@@ -1,10 +1,11 @@
-"""命令行入口：``init`` / ``run`` / ``status`` / ``autostart``（参数式，无交互 prompt）。
+"""命令行入口：``init`` / ``run`` / ``status`` / ``autostart`` / ``config-gui``（参数式）。
 
 - ``init``：写 ``%APPDATA%\\presence\\config.yaml``（0600）；给了 ``--admin-token`` 就调
   ``POST {base}/api/v1/admin/devices`` 自动建设备并拿到 Token，否则用 ``--device-id`` +
   粘贴的 ``--token``。Token 一律进系统凭据库，**绝不写进 yaml**。
 - ``run``：加载配置与凭据后进入主循环；``--once`` 跑一轮就退出。
 - ``status``：打印 ``PresenceClient.status()`` 的 JSON（输出中不含 Token）。
+- ``config-gui``：打开键盘接入配置窗口（只改 keyboard 段与 modules.keyboard）。
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from .autostart import disable as autostart_disable
 from .autostart import enable as autostart_enable
 from .autostart import status as autostart_status
 from .credentials import CredentialStore, get_store
+from .gui import main as gui_main
 from .runtime import Runtime, build_client
 from .tray import build_tray
 
@@ -102,6 +104,14 @@ show_window_title: false
 
 keyboard:
   enabled: false
+  # 累计计数来源（docs/11 §2）：keystats = 只读 KeyStats 数据文件；
+  # http = 本地回环接收端；both = 两者都用。
+  source: keystats
+  source_path: '%LOCALAPPDATA%\\KeyStats\\daily_stats.json'
+  # 一分钟内累计敲击 ≥ 该值即判定为「活跃」（默认 50）。
+  active_threshold_per_minute: 50
+  # 活跃判定的统计窗口（秒），最小 60。
+  active_window_seconds: 60
 """
 
 
@@ -283,6 +293,13 @@ def cmd_autostart(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- config-gui
+def cmd_config_gui(args: argparse.Namespace) -> int:
+    """打开键盘接入配置窗口；退出码与 ``gui.main`` 一致（0 成功 / 2 环境不支持）。"""
+    config_path = Path(args.config) if args.config else default_config_path()
+    return gui_main(config_path)
+
+
 # -------------------------------------------------------------------- 主入口
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -309,6 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     status_parser = subparsers.add_parser("status", help="打印本地状态 JSON（不含 Token）")
     status_parser.add_argument("--config", help="配置文件路径")
+
+    gui_parser = subparsers.add_parser(
+        "config-gui", help="打开键盘接入配置窗口（图形界面，tkinter）"
+    )
+    gui_parser.add_argument("--config", help="配置文件路径（默认与 run / status 相同）")
 
     autostart_parser = subparsers.add_parser("autostart", help="管理开机自启（启动文件夹）")
     autostart_parser.add_argument(
@@ -338,5 +360,7 @@ def main(
         return cmd_status(args, store=resolved_store, transport=transport)
     if args.command == "autostart":
         return cmd_autostart(args)
+    if args.command == "config-gui":
+        return cmd_config_gui(args)
     parser.error(f"未知命令：{args.command}")
     return 2

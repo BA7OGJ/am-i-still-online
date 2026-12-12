@@ -152,3 +152,72 @@ def test_sanitize_display_name() -> None:
     assert sanitize_display_name("https://example.com") is None
     assert sanitize_display_name("A" * 41) is None
     assert sanitize_display_name("A\x00B") == "AB"
+
+
+# ------------------------------------------------------------ 键盘接入（docs/11）
+def test_keyboard_source_defaults_to_http_receiver() -> None:
+    config = ClientConfig.from_mapping(BASE)
+    assert config.keyboard.source == "http"
+    assert config.keyboard.uses_local_receiver is True
+    assert config.keyboard.uses_counter_file is False
+    assert config.keyboard.active_threshold_per_minute == 50
+    assert config.keyboard.active_window_seconds == 60
+    assert config.keyboard.source_path is None
+
+
+@pytest.mark.parametrize(
+    ("source", "receiver", "counter_file"),
+    [("http", True, False), ("keystats", False, True), ("both", True, True)],
+)
+def test_keyboard_source_switches_paths(
+    source: str, receiver: bool, counter_file: bool
+) -> None:
+    raw = {**BASE, "keyboard": {"enabled": True, "source": source}}
+    config = ClientConfig.from_mapping(raw)
+    assert config.keyboard.uses_local_receiver is receiver
+    assert config.keyboard.uses_counter_file is counter_file
+
+
+def test_keyboard_source_rejects_unknown_value() -> None:
+    raw = {**BASE, "keyboard": {"source": "fsnotify"}}
+    with pytest.raises(ConfigError):
+        ClientConfig.from_mapping(raw)
+
+
+def test_keyboard_source_path_expands_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PRESENCE_TEST_DIR", str(tmp_path))
+    raw = {
+        **BASE,
+        "keyboard": {
+            "enabled": True,
+            "source": "keystats",
+            "source_path": "%PRESENCE_TEST_DIR%/daily_stats.json",
+        },
+    }
+    config = ClientConfig.from_mapping(raw)
+    # 展开后仍保留配置里写的分隔符（`/`），因此按 Path 比较而不是按字符串比较。
+    assert Path(config.keyboard.source_path or "") == tmp_path / "daily_stats.json"
+
+
+def test_keyboard_source_path_must_be_string() -> None:
+    raw = {**BASE, "keyboard": {"source_path": 123}}
+    with pytest.raises(ConfigError):
+        ClientConfig.from_mapping(raw)
+
+
+def test_keyboard_active_threshold_must_be_positive() -> None:
+    for bad in (0, -5):
+        raw = {**BASE, "keyboard": {"active_threshold_per_minute": bad}}
+        with pytest.raises(ConfigError):
+            ClientConfig.from_mapping(raw)
+
+
+def test_keyboard_active_window_minimum_is_one_minute() -> None:
+    raw = {**BASE, "keyboard": {"active_window_seconds": 59}}
+    with pytest.raises(ConfigError):
+        ClientConfig.from_mapping(raw)
+    ok = {**BASE, "keyboard": {"active_window_seconds": 60}}
+    assert ClientConfig.from_mapping(ok).keyboard.active_window_seconds == 60
+
