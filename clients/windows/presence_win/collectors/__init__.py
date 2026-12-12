@@ -12,6 +12,7 @@ from .keyboard import (
     KeyStatsTotalSource,
     build_keyboard_collectors,
     parse_daily_total,
+    read_sqlite_total,
 )
 from .last_input import LastInputCollector
 from .memory import MemoryPercentCollector, MemoryUsedMbCollector
@@ -35,4 +36,5 @@ __all__ = [
     "build_keyboard_collectors",
     "collect_guard",
     "parse_daily_total",
+    "read_sqlite_total",
 ]

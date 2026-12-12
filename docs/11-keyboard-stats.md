@@ -64,36 +64,39 @@
 
 **不允许出现的字段**：任何字符串字段（除 `schema`）、任何数组、任何嵌套对象。客户端会整包拒绝未知键。
 
-## 3.5 方式 B：KeyStats 累计计数文件（Windows，已实现）
+## 3.5 方式 B：KeyStats 累计计数（Windows，已实现）
 
-### 数据来源
+### 数据来源（两种发行版都支持，按 `source_path` 自动识别）
 
-KeyStats（`C:\Users\21451\Desktop\demo\keyStats`，.NET WPF 版）把**当日累计统计**写在：
+KeyStats 有两种数据形态，客户端都能只读接入；把 `source_path` 指到**文件或 `Data` 目录**均可。
 
-```text
-%LOCALAPPDATA%\KeyStats\daily_stats.json
+| 形态 | 数据位置 | 只读的列/键 |
+|---|---|---|
+| **SQLite**（v1.0.2 安装包，实机确认） | `<安装目录>\Data\key-stats.db`（WAL 模式） | `minute_buckets.total_count`（当日求和） |
+| JSON（demo 源码版本） | `%LOCALAPPDATA%\KeyStats\daily_stats.json` | `date` + `keyPresses` |
+
+SQLite 版表结构（v1.0.2）：`minute_buckets(bucket_start_utc, keymap_version, counts BLOB,
+total_count, updated_at_utc)` 与 `rollup_10m(...)`。**逐键次数存在 `counts` BLOB 里**，
+本项目只执行一条 SQL：
+
+```sql
+SELECT COALESCE(SUM(total_count), 0) FROM minute_buckets WHERE bucket_start_utc >= <今天0点>
 ```
 
-写入方式为 `*.tmp` + `File.Replace` 原子替换，每 2 秒一次（有输入时）。文件里包含：
+`counts` 永远不出现在 SQL 或 Python 变量里；连接用 `mode=ro` 只读打开（WAL 只读连接由 SQLite
+支持），不写、不 checkpoint、不改对方数据文件。JSON 版则用 `object_pairs_hook` 在解析阶段丢弃
+`keyPressCounts` / `appStats`，只留 `date` 与 `keyPresses`。
 
-| 键 | 内容 | 本项目的处理 |
-|---|---|---|
-| `date` | 统计日期（`YYYY-MM-DDT00:00:00`） | **保留**：用于确认数据是今天的 |
-| `keyPresses` | 当日累计敲击**总次数** | **保留**：唯一的计数来源 |
-| `keyPressCounts` | 逐个按键的次数（键名 → 次数） | ❌ 解析阶段丢弃 |
-| `appStats` | 分应用的按键/点击统计 | ❌ 解析阶段丢弃 |
-| 其它（鼠标距离、点击次数等） | — | 不使用 |
-
-**隐私实现**：客户端用 `json.loads(..., object_pairs_hook=...)`，钩子只让 `date` 与 `keyPresses`
-进入内存，逐键与分应用结构在**构造对象之前**就被丢弃，因此既不会落到变量里，也不会进日志。
-读取为纯只读（`stat` → `read_bytes`），不修改、不锁文件；超过 4 MB 直接判为不可用。
+> **注意**：两种形态都只提供「累计总量」，没有事件流，所以「一分钟内敲了几下」要靠采样差值算
+> （见下一节）。KeyStats 自身写库有节奏（实测有输入时几秒到一分钟内落盘），因此**展示会略有延迟**，
+> 且一次落盘可能包含多秒的敲击——速率会按实际窗口折算，不夸大不缩小。
 
 ### 从「累计总量」到「一分钟内次数」
 
 只有累计值，没有事件流，因此用**采样差值**：
 
 ```text
-每 collect_interval_seconds（默认 10–15 秒）读一次 (now, keyPresses)
+每 collect_interval_seconds（默认 10–15 秒）读一次 (now, 累计值)
 保留最近若干样本 ──▶ 取「不晚于 now - 窗口」的最后一个样本作参考
 窗口内次数 = 当前累计 - 参考累计
 速率 kpm   = 窗口内次数 × 60 / (now - 参考样本时刻)
@@ -136,7 +139,8 @@ modules:
 keyboard:
   enabled: true           # 开关二：通道（两个必须同时为 true）
   source: keystats        # http | keystats | both
-  source_path: '%LOCALAPPDATA%\KeyStats\daily_stats.json'
+  # SQLite 版（v1.0.2 安装包）指到 .db 或其 Data 目录；JSON 版指到 daily_stats.json。
+  source_path: 'I:\KeyStats-V1.0.2-full-win-x64\Data\key-stats.db'
   active_threshold_per_minute: 50   # 1–100000
   active_window_seconds: 60         # 60–3600
 ```
@@ -276,8 +280,9 @@ def push(counts: dict):
 ## 11. 待确认决策
 
 - K1：~~你的键盘统计软件是什么？输出形式是 HTTP、文件、还是 stdout？~~ → **已确定（2026-12-12）**：
-  KeyStats，输出为本地 JSON 文件（`%LOCALAPPDATA%\KeyStats\daily_stats.json`），按第 3.5 节的
-  方式 B 接入；方式 A（HTTP 推送）保留，`keyboard.source` 可切换。
+  KeyStats。实测安装版 v1.0.2 用 **SQLite**（`<安装目录>\Data\key-stats.db`，WAL 模式），
+  demo 源码版用 JSON（`%LOCALAPPDATA%\KeyStats\daily_stats.json`）；两种形态都按第 3.5 节
+  的方式 B 接入，`source_path` 自动识别；方式 A（HTTP 推送）保留，`keyboard.source` 可切换。
 - K2：统计周期默认 15 分钟是否合适？→ 方式 B 的判定窗口改为 **60 秒**（`active_window_seconds`），
   与「一分钟内 50 次」的默认阈值配套；HTTP 子通道的 `window_seconds` 仍是 900。
 - K3：公开页是否显示"键盘活跃等级"（如"活跃/一般/很少"）？→ 已按建议实现：只显示等级，

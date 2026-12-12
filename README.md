@@ -173,7 +173,7 @@ cd linux && pytest && ruff check .
 | `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **59 passed** / 通过 / 两个入口都产出 |
 | `core/` | `pytest` / `ruff check .` | **110 passed** / 全绿 |
 | `linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
-| `clients/windows/` | `pytest` / `ruff check .` | **106 passed** / 全绿 |
+| `clients/windows/` | `pytest` / `ruff check .` | **114 passed** / 全绿 |
 
 ---
 

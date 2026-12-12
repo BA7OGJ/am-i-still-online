@@ -65,7 +65,7 @@ GetForegroundWindow()
 | `keyboard.source` | 实现 | 说明 |
 |---|---|---|
 | `http`（代码默认） | `presence_client_core.keyboard_ingest.KeyboardReceiver` | 只监听 `127.0.0.1:17891/counts`，由外部软件 POST 聚合计数 |
-| `keystats` | `presence_win.collectors.keyboard` | 只读 `%LOCALAPPDATA%\KeyStats\daily_stats.json` 的 `keyPresses` 累计值，本地算差值 |
+| `keystats` | `presence_win.collectors.keyboard` | 只读 KeyStats 数据（v1.0.2 的 `key-stats.db` **或** demo 版的 `daily_stats.json`，按路径自动识别），本地算差值 |
 | `both` | 上面两者 | 任一路径有数据即可 |
 
 方式 B 的输出**只有两个值**：`keyboard_active`（布尔，默认 60 秒内 ≥ 50 次）与

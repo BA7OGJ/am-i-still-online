@@ -99,7 +99,11 @@ def _run_window(path: Path) -> int:
         selected = filedialog.askopenfilename(
             parent=root,
             title="选择 KeyStats 数据文件",
-            filetypes=[("JSON 文件", "*.json"), ("所有文件", "*.*")],
+            filetypes=[
+                ("KeyStats 数据库", "*.db"),
+                ("JSON 文件", "*.json"),
+                ("所有文件", "*.*"),
+            ],
         )
         if selected:
             path_var.set(selected)
