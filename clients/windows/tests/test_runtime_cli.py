@@ -367,3 +367,79 @@ class BrokenPrimary:
 
     def delete(self, target: str) -> bool:
         raise RuntimeError("no credential manager")
+
+
+# ---------------------------------------------------------------- 托盘控制通道
+def test_handle_commands_pause_and_resume(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    client = build_client(config, TOKEN, transport=FakeTransport(), win32=FakeWin32())
+    runtime = Runtime(client, now=lambda: NOW)
+
+    assert runtime.handle_commands(["pause"]) is False
+    assert runtime.status()["local_pause"]["active"] is True
+
+    assert runtime.handle_commands(["resume"]) is False
+    assert runtime.status()["local_pause"]["active"] is False
+
+
+def test_handle_commands_flush_uploads_queue(tmp_path: Path) -> None:
+    """「立即上报」要绕过本地暂停，把排队的东西发出去。"""
+    config = _config(tmp_path)
+    transport = FakeTransport([503, 201])
+    client = build_client(config, TOKEN, transport=transport, win32=FakeWin32())
+    runtime = Runtime(client, now=lambda: NOW)
+
+    runtime.run_once(NOW)  # 第一次 503，进队列
+    assert client.status()["queue_size"] >= 1
+    runtime.pause(None)
+    runtime.handle_commands(["flush"])
+    assert transport.sent, "flush 应真正发出请求"
+
+
+def test_handle_commands_quit_sets_stop_event(tmp_path: Path) -> None:
+    import threading
+
+    config = _config(tmp_path)
+    client = build_client(config, TOKEN, transport=FakeTransport(), win32=FakeWin32())
+    runtime = Runtime(client, now=lambda: NOW)
+    stop = threading.Event()
+    assert runtime.handle_commands(["quit"], stop_event=stop) is True
+    assert stop.is_set()
+
+
+def test_handle_commands_ignores_unknown(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    client = build_client(config, TOKEN, transport=FakeTransport(), win32=FakeWin32())
+    runtime = Runtime(client, now=lambda: NOW)
+    assert runtime.handle_commands(["rm -rf", ""]) is False
+    assert runtime.status()["local_pause"]["active"] is False
+
+
+def test_run_polls_control_until_quit(tmp_path: Path) -> None:
+    """主循环每 tick 取一次命令；收到 quit 就退出（不依赖托盘进程）。"""
+    config = _config(tmp_path)
+    client = build_client(config, TOKEN, transport=FakeTransport(), win32=FakeWin32())
+    runtime = Runtime(client, now=lambda: NOW)
+    fed: list[list[str]] = [["pause"], [], ["quit"]]
+
+    def control() -> list[str]:
+        return fed.pop(0) if fed else []
+
+    runtime.run(tick_seconds=0, max_ticks=5, control=control)
+    assert fed == []  # 第三轮就收到 quit 并退出，没有跑满 5 轮
+
+
+def test_cli_control_writes_command_file(tmp_path: Path, capsys) -> None:
+    """`presence_win control pause` 要真的写进控制文件（托盘菜单走的就是这条路）。"""
+    from presence_win import control
+
+    config = _write_cli_config(tmp_path / "config.yaml", tmp_path)
+    assert main(["control", "pause", "--config", str(config)]) == 0
+    assert "已发送" in capsys.readouterr().out
+    assert control.drain(config) == ["pause"]
+
+
+def test_cli_control_rejects_unknown_action(tmp_path: Path) -> None:
+    config = _write_cli_config(tmp_path / "config.yaml", tmp_path)
+    with pytest.raises(SystemExit):  # argparse 直接退出，别静默当成成功
+        main(["control", "explode", "--config", str(config)])

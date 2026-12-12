@@ -27,11 +27,12 @@ from presence_client_core.config import ClientConfig, ConfigError
 from presence_client_core.logging import configure_logging
 from presence_client_core.queue import UploadQueue
 
+from . import control as local_control
 from .autostart import disable as autostart_disable
 from .autostart import enable as autostart_enable
 from .autostart import status as autostart_status
 from .credentials import CredentialStore, get_store
-from .desktop import client_collecting, launch_tray, spawn_config_gui
+from .desktop import client_collecting, ensure_tray, spawn_config_gui, stop_tray
 from .gui import main as gui_main
 from .runtime import Runtime, build_client
 from .tray import build_tray
@@ -254,8 +255,19 @@ def cmd_run(args: argparse.Namespace, *, store: CredentialStore, transport: Any 
 
     config_path = Path(args.config) if args.config else default_config_path()
     stop_event = threading.Event()
-    build_tray(runtime, stop_event=stop_event, config_path=config_path, logger=logger)
-    runtime.run(stop_event=stop_event, tick_seconds=1.0)
+    # 托盘：优先 .NET（不依赖 pystray，受限会话里也能起来）；失败才退回 pystray。
+    if not ensure_tray(config_path, collecting=True):
+        logger.warning("托盘启动失败，尝试备用实现（pystray）")
+        build_tray(runtime, stop_event=stop_event, config_path=config_path, logger=logger)
+    try:
+        runtime.run(
+            stop_event=stop_event,
+            tick_seconds=1.0,
+            control=lambda: local_control.drain(config_path),
+        )
+    finally:
+        # 采集停了就不要再留一个写着「后台采集中」的图标。
+        stop_tray(config_path)
     return 0
 
 
@@ -311,12 +323,23 @@ def cmd_config_gui(args: argparse.Namespace) -> int:
     return gui_main(config_path)
 
 
+# ------------------------------------------------------------------ control
+def cmd_control(args: argparse.Namespace) -> int:
+    """向正在运行的采集进程发本地命令（托盘菜单走的就是这条路径）。"""
+    config_path = Path(args.config) if args.config else default_config_path()
+    if not local_control.send(args.action, config_path):
+        print(f"命令发送失败：{args.action}", file=sys.stderr)
+        return 1
+    print(f"已发送：{args.action}")
+    return 0
+
+
 # -------------------------------------------------------------------- tray
 def cmd_tray(args: argparse.Namespace) -> int:
     """只启动托盘图标（不开配置窗口），用于手动把托盘找回来。"""
     config_path = Path(args.config) if args.config else default_config_path()
     collecting = client_collecting()
-    if launch_tray(config_path, collecting=collecting) is None:
+    if not ensure_tray(config_path, collecting=collecting):
         print("启动托盘失败：PowerShell 不可用？", file=sys.stderr)
         return 1
     print("托盘已启动（后台采集中）" if collecting else "托盘已启动（采集未运行）")
@@ -360,6 +383,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="用 pythonw 另起无控制台进程后立即返回（关闭窗口时会自动拉起托盘）",
     )
 
+    control_parser = subparsers.add_parser(
+        "control", help="向运行中的采集进程发命令：pause / resume / flush / quit"
+    )
+    # 注意：位置参数不能叫 command——与子命令名同 dest 会互相覆盖（踩过）。
+    control_parser.add_argument("action", choices=list(local_control.COMMANDS))
+    control_parser.add_argument("--config", help="配置文件路径（默认与 run / status 相同）")
+
     tray_parser = subparsers.add_parser("tray", help="启动托盘图标（.NET，无控制台）")
     tray_parser.add_argument("--config", help="配置文件路径（默认与 run / status 相同）")
 
@@ -395,5 +425,7 @@ def main(
         return cmd_config_gui(args)
     if args.command == "tray":
         return cmd_tray(args)
+    if args.command == "control":
+        return cmd_control(args)
     parser.error(f"未知命令：{args.command}")
     return 2

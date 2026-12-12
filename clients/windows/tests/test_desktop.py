@@ -267,3 +267,82 @@ def test_child_log_handles_truncate_when_too_large(monkeypatch, tmp_path) -> Non
     handles = desktop._child_log_handles(None, "client.log")
     handles["stdout"].close()
     assert log.stat().st_size == 0  # 超限后截断重开
+
+
+# ------------------------------------------------------------------ 单实例与控制菜单
+
+
+def test_tray_script_has_control_menu_when_collecting() -> None:
+    script = desktop.build_tray_script(config_path="C:/c.yaml", collecting=True)
+    for label in (desktop.MENU_PAUSE, desktop.MENU_FLUSH, desktop.MENU_STOP_COLLECT):
+        assert label in script
+    assert "'-m','presence_win','control'" in script
+    assert "'pause'" in script and "'quit'" in script
+
+
+def test_tray_script_has_no_control_menu_when_idle() -> None:
+    script = desktop.build_tray_script(config_path="C:/c.yaml", collecting=False)
+    assert desktop.MENU_PAUSE not in script
+    assert desktop.MENU_STOP_COLLECT not in script
+
+
+def test_tray_script_is_single_instance() -> None:
+    script = desktop.build_tray_script(config_path="C:/c.yaml", collecting=True)
+    assert "presence-tray-icon" in script
+    assert "WaitOne" in script
+    assert "exit 0" in script
+
+
+def test_tray_script_writes_and_removes_pid_file() -> None:
+    script = desktop.build_tray_script(config_path="C:/c.yaml", collecting=True)
+    assert "Set-Content -Path $pidFile" in script
+    assert "Remove-Item -Path $pidFile" in script
+
+
+def test_tray_running_false_without_pid_file(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    pid_path = tmp_path / "presence" / "tray.pid"
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    if pid_path.exists():
+        pid_path.unlink()
+    assert desktop.tray_running(tmp_path / "config.yaml") is False
+
+
+def test_tray_running_true_when_pid_alive(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    pid_path = tmp_path / "presence" / "tray.pid"
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text("12345", encoding="ascii")
+    monkeypatch.setattr(desktop, "_pid_alive", lambda pid: pid == 12345)
+    assert desktop.tray_running(tmp_path / "config.yaml") is True
+    monkeypatch.setattr(desktop, "_pid_alive", lambda pid: False)
+    assert desktop.tray_running(tmp_path / "config.yaml") is False
+
+
+def test_ensure_tray_skips_when_already_running(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(desktop, "tray_running", lambda *a, **k: True)
+    called: list[int] = []
+    ok = desktop.ensure_tray(
+        tmp_path / "c.yaml", collecting=True, popen=lambda *a, **k: called.append(1)
+    )
+    assert ok is True
+    assert called == []  # 已有托盘就不再起第二个
+
+
+def test_ensure_tray_launches_when_missing(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(desktop, "tray_running", lambda *a, **k: False)
+    monkeypatch.setattr(desktop, "launch_tray", lambda *a, **k: object())
+    assert desktop.ensure_tray(tmp_path / "c.yaml", collecting=True) is True
+
+
+def test_stop_tray_removes_stale_pid_file(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    pid_path = tmp_path / "presence" / "tray.pid"
+    pid_path.parent.mkdir(parents=True, exist_ok=True)
+    pid_path.write_text("999999", encoding="ascii")
+    monkeypatch.setattr(desktop, "_pid_alive", lambda pid: False)
+    assert desktop.stop_tray(tmp_path / "c.yaml") is False
+    assert not pid_path.exists()

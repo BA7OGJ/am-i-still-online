@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,9 @@ CREATE_NO_WINDOW = 0x08000000  # subprocess.CREATE_NO_WINDOW（Windows）
 MENU_OPEN_CONFIG = "打开配置"
 MENU_STATUS = "查看状态"
 MENU_START_COLLECT = "启动采集"
+MENU_PAUSE = "暂停 15 分钟"
+MENU_FLUSH = "立即上报"
+MENU_STOP_COLLECT = "停止采集"
 MENU_QUIT = "退出托盘"
 TRAY_TITLE = "presence"
 NOTIFY_COLLECTING = "正在后台采集键盘与系统状态；右键托盘图标可打开配置或退出。"
@@ -113,7 +117,7 @@ def tray_script_path(config_path: str | Path | None = None) -> Path:
 
 
 def _log_dir(config_path: str | Path | None = None) -> Path | None:
-    """子进程日志目录：优先 ``%APPDATA%\\presence``，回退配置文件目录。
+    """子进程日志目录：优先 ``%APPDATA%/presence``，回退配置文件目录。
 
     后台进程如果把 stdout/stderr 丢给 DEVNULL，出问题时**完全没法排查**
     （本机就踩过：客户端启动时后端刚好挂了，队列涨到 138 条却看不到任何日志）。
@@ -159,6 +163,7 @@ def build_tray_script(
     config_path: str | Path,
     collecting: bool,
     notify_text: str | None = None,
+    pid_path: str | Path | None = None,
 ) -> str:
     """生成托盘用的 PowerShell 脚本（纯函数，便于测试与人工排查）。
 
@@ -168,10 +173,18 @@ def build_tray_script(
     pythonw = pythonw_executable()
     python = Path(sys.executable)
     cfg = str(config_path)
+    pid_path = Path(pid_path) if pid_path is not None else tray_pid_path(config_path)
     tip = f"{TRAY_TITLE} · 后台采集中" if collecting else f"{TRAY_TITLE} · 采集未运行"
     balloon = notify_text if notify_text is not None else (
         NOTIFY_COLLECTING if collecting else NOTIFY_IDLE
     )
+    def _control_item(label: str, command: str) -> str:
+        return f"""$item_{command} = $menu.Items.Add({_ps_quote(label)})
+$item_{command}.add_Click({{
+  Start-Process -FilePath {_ps_quote(str(pythonw))} -ArgumentList @('-m','presence_win','control',{_ps_quote(command)},'--config',{_ps_quote(cfg)}) -WindowStyle Hidden
+}})
+"""
+
     start_item = (
         ""
         if collecting
@@ -182,8 +195,22 @@ $start.add_Click({{
 }})
 """
     )
+    control_items = ""
+    if collecting:
+        control_items = (
+            _control_item(MENU_PAUSE, "pause")
+            + _control_item(MENU_FLUSH, "flush")
+            + _control_item(MENU_STOP_COLLECT, "quit")
+        )
     return f"""# 由 presence_win.desktop 生成，请勿手改（改了会被下次启动覆盖）。
 $ErrorActionPreference = 'Stop'
+
+# 单实例：同一个用户只允许一个托盘图标（GUI 关窗与 run 启动都可能会拉起它）。
+$mutex = New-Object System.Threading.Mutex($false, 'Local\\presence-tray-icon')
+if (-not $mutex.WaitOne(0)) {{ exit 0 }}
+$pidFile = {_ps_quote(str(pid_path))}
+Set-Content -Path $pidFile -Value $PID -Encoding ascii
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
@@ -213,10 +240,12 @@ $status.add_Click({{
   $notify.ShowBalloonTip(5000, {_ps_quote(TRAY_TITLE + ' 状态')}, $text, [System.Windows.Forms.ToolTipIcon]::Info)
 }})
 $menu.Items.Add('-') | Out-Null
-{start_item}$quit = $menu.Items.Add({_ps_quote(MENU_QUIT)})
+{start_item}{control_items}$menu.Items.Add('-') | Out-Null
+$quit = $menu.Items.Add({_ps_quote(MENU_QUIT)})
 $quit.add_Click({{
   $notify.Visible = $false
   $notify.Dispose()
+  Remove-Item -Path $pidFile -ErrorAction SilentlyContinue
   [System.Windows.Forms.Application]::Exit()
 }})
 $notify.ContextMenuStrip = $menu
@@ -232,9 +261,89 @@ $form = New-Object System.Windows.Forms.Form
 $form.ShowInTaskbar = $false
 $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
 $form.Opacity = 0
-$form.add_FormClosing({{ $notify.Visible = $false; $notify.Dispose() }})
+$form.add_FormClosing({{
+  $notify.Visible = $false
+  $notify.Dispose()
+  Remove-Item -Path $pidFile -ErrorAction SilentlyContinue
+}})
 [System.Windows.Forms.Application]::Run($form)
 """
+
+
+def tray_pid_path(config_path: str | Path | None = None) -> Path:
+    """托盘进程 PID 文件（与托盘脚本同目录），用于单实例判断与主动关闭。"""
+    return tray_script_path(config_path).with_name("tray.pid")
+
+
+def _pid_alive(pid: int) -> bool:
+    """判断 PID 是否还活着（不依赖 psutil 以外的平台 API）。"""
+    if pid <= 0:
+        return False
+    try:
+        import psutil  # noqa: PLC0415 - 客户端本来就依赖 psutil，这里延迟导入
+    except Exception:  # noqa: BLE001 - 没有 psutil 时保守地当作「已退出」
+        return False
+    try:
+        return psutil.pid_exists(pid)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def tray_running(config_path: str | Path | None = None) -> bool:
+    """是否已有托盘进程在跑（读 PID 文件；文件缺失或进程已退出都算没有）。"""
+    try:
+        raw = tray_pid_path(config_path).read_text(encoding="ascii", errors="ignore").strip()
+    except OSError:
+        return False
+    try:
+        pid = int(raw.splitlines()[0])
+    except (ValueError, IndexError):
+        return False
+    return _pid_alive(pid)
+
+
+def stop_tray(config_path: str | Path | None = None) -> bool:
+    """关掉托盘图标（采集停止时用，避免留下一个说谎的图标）。"""
+    path = tray_pid_path(config_path)
+    try:
+        pid = int(path.read_text(encoding="ascii", errors="ignore").strip().splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    if not _pid_alive(pid):
+        path.unlink(missing_ok=True)
+        return False
+    taskkill = shutil.which("taskkill")
+    if taskkill is None:
+        return False
+    try:
+        subprocess.run(  # noqa: S603 - 固定参数，PID 只来自本机 pid 文件
+            [taskkill, "/PID", str(pid), "/F"],
+            capture_output=True,
+            creationflags=CREATE_NO_WINDOW,
+            timeout=10,
+        )
+    except OSError:
+        return False
+    path.unlink(missing_ok=True)
+    return True
+
+
+def ensure_tray(
+    config_path: str | Path,
+    *,
+    collecting: bool,
+    notify_text: str | None = None,
+    popen: Popen = subprocess.Popen,
+) -> bool:
+    """保证「有一个」托盘在跑：已有就复用，没有才启动。
+
+    GUI 关窗与 ``run`` 启动都会调用它，靠 PID 文件 + 脚本内互斥锁双重保证不出现两个图标。
+    """
+    if tray_running(config_path):
+        return True
+    return launch_tray(
+        config_path, collecting=collecting, notify_text=notify_text, popen=popen
+    ) is not None
 
 
 def launch_tray(
@@ -245,8 +354,12 @@ def launch_tray(
     popen: Popen = subprocess.Popen,
 ) -> subprocess.Popen | None:
     """写出脚本并启动托盘进程（无窗口）。失败返回 ``None``，由调用方决定是否提示。"""
+    if tray_running(config_path):
+        return None
     script = build_tray_script(
-        config_path=config_path, collecting=collecting, notify_text=notify_text
+        config_path=config_path,
+        collecting=collecting,
+        notify_text=notify_text,
     )
     path = tray_script_path(config_path)
     try:
@@ -401,6 +514,10 @@ __all__ = [
     "on_window_closed",
     "pythonw_executable",
     "spawn_client",
+    "ensure_tray",
     "spawn_config_gui",
+    "stop_tray",
+    "tray_pid_path",
+    "tray_running",
     "tray_script_path",
 ]

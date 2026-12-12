@@ -106,6 +106,10 @@ def build_client(
     )
 
 
+# 托盘「暂停 15 分钟」用同一个数值；改这里就够。
+PAUSE_SECONDS = 15 * 60
+
+
 class Runtime:
     """本地运行时：在 PresenceClient 之上提供本地暂停、状态与可控主循环。"""
 
@@ -158,6 +162,28 @@ class Runtime:
         self._client.run_once(now)
         return True
 
+    def handle_commands(
+        self, commands: list[str], *, stop_event: threading.Event | None = None
+    ) -> bool:
+        """执行托盘命令；返回 ``True`` 表示要求主循环退出。"""
+        should_stop = False
+        for command in commands:
+            if command == "pause":
+                self.pause(PAUSE_SECONDS)
+                self._logger.info("托盘：已暂停上报 %s 秒", PAUSE_SECONDS)
+            elif command == "resume":
+                self.resume()
+                self._logger.info("托盘：已恢复上报")
+            elif command == "flush":
+                sent = self.flush_now()
+                self._logger.info("托盘：立即上报，处理 %s 条", sent)
+            elif command == "quit":
+                self._logger.info("托盘：收到退出命令")
+                should_stop = True
+        if should_stop and stop_event is not None:
+            stop_event.set()
+        return should_stop
+
     def flush_now(self) -> int:
         """「立即上报」：显式用户动作，绕过本地暂停，只尝试上传已有队列。"""
         return self._client.flush()
@@ -168,12 +194,21 @@ class Runtime:
         tick_seconds: float = 1.0,
         max_ticks: int | None = None,
         stop_event: threading.Event | None = None,
+        control: Callable[[], list[str]] | None = None,
     ) -> None:
-        """主循环：采集→入队→上报；``stop_event`` 由托盘「退出」或信号触发。"""
+        """主循环：采集→入队→上报。
+
+        ``stop_event`` 由托盘「退出」或信号触发；``control`` 每个 tick 取回托盘发来的
+        本地命令（暂停 / 恢复 / 立即上报 / 退出），没有就返回空列表。
+        """
         ticks = 0
         try:
             while max_ticks is None or ticks < max_ticks:
                 if stop_event is not None and stop_event.is_set():
+                    break
+                if control is not None and self.handle_commands(
+                    control(), stop_event=stop_event
+                ):
                     break
                 self.run_once()
                 ticks += 1

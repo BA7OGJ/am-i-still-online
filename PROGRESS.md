@@ -424,6 +424,52 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W20 · `run` 自带 .NET 托盘 + 托盘控制采集 —— ✅ 完成（2026-12-12）
+
+上一轮遗留问题：只跑 `presence_win run` 时托盘依赖 pystray，在本机受限会话里
+`ChangeWindowMessageFilterEx` 报 `WinError 5` 后降级——**看似在跑，其实没有托盘**。所有者要求「改」。
+
+**做法**
+
+| 项 | 实现 |
+|---|---|
+| `run` 也有托盘 | 启动时先 `desktop.ensure_tray()`（.NET），失败才退回 pystray |
+| 不留僵尸图标 | `run` 退出时 `desktop.stop_tray()`（读 `tray.pid` → taskkill → 删文件） |
+| 单实例 | 托盘脚本内 `Local\presence-tray-icon` 互斥锁 + `tray.pid` 双重保证；GUI 关窗与 run 不会叠图标 |
+| 托盘能控制采集 | 新 `control.py`：JSON 行文件命令通道（`pause/resume/flush/quit`），
+采集主循环每 tick `drain()` 执行；命令带时间戳（>5 分钟丢弃）、白名单校验、读后立即截断 |
+| 命令行同样能控 | 新子命令 `presence_win control <pause|resume|flush|quit>` |
+
+托盘菜单（采集在跑时）：打开配置 / 查看状态 / **暂停 15 分钟** / **立即上报** / **停止采集** / 退出托盘。
+「停止采集」发的是 `quit` 而不是 `taskkill`，采集进程会走 `shutdown()` 正常收尾（含离线声明）。
+
+**真机实测（不是 mock）**
+
+```
+run 启动          → 托盘进程 1 个，tray.pid=18340，tray_running=True
+control pause     → control.jsonl 被采集进程取走（文件清空）
+control quit      → 10 秒内：采集进程 0 个、托盘进程 0 个、tray.pid 已删除
+```
+
+**修掉的坑**
+
+- `argparse` 位置参数取名 `command` 与子命令 dest **同名互相覆盖**，导致 `presence_win control pause`
+  被当成未知命令（`control` 变成了 `pause`）。改名为 `action` 并补了一条回归用例；
+- 托盘启动/退出路径上的 `subprocess` 调用补了 `S603/S607` 说明（taskkill 走 `shutil.which` 取全路径）。
+
+**回归**
+
+```
+clients/windows  174 → 201 passed（+27：control 11、runtime 5、desktop 11）+ ruff 全绿
+backend / core / frontend 未受影响
+```
+
+**未做**
+
+- 托盘图标仍是系统默认图标；
+- `control` 通道是「尽力而为」：没有 ack，命令文件被读走就算送达（对本地单用户场景够用）。
+
+---
 ### W19 · Windows 桌面集成（无命令行 GUI + .NET 托盘 + 原生通知）—— ✅ 完成（2026-12-12）
 
 所有者要求：**GUI 以无命令行形式启动；关闭 GUI 后弹 Windows 原生通知提示「正在后台采集」，

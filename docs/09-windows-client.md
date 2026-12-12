@@ -121,6 +121,7 @@ clients/windows/
 │   ├── keyboard_settings.py  # 键盘配置的纯逻辑（读写/校验，无 tkinter）
 │   ├── client_settings.py    # 服务器地址/设备 ID/Token/连通性探测（纯逻辑，无 tkinter）
 │   ├── desktop.py            # 无控制台启动 / .NET 托盘 / 原生通知（纯逻辑 + 注入点）
+│   ├── control.py            # 托盘 → 采集主循环的本地命令通道（JSON 行文件）
 │   ├── gui.py                # 客户端配置窗口（tkinter；导入时不建窗）
 │   ├── credentials.py / tray.py / autostart.py
 ├── launcher.py            # PyInstaller 预留入口（本轮未打包；源码入口是包内相对导入，不能直接当脚本）
@@ -184,3 +185,16 @@ clients/windows/
 因为受限会话里 `%LOCALAPPDATA%` 可能不可写（本机实测：AppData 整个不可写，回退到配置目录后才生效）。
 `run` 内嵌的 pystray 托盘（暂停/立即上报）保持不变，两者职责不同：能改运行时状态的是 pystray，
 负责「关窗后常驻 + 打开配置」的是 .NET 托盘。 |
+
+| v0.10 | 2026-12-12 | **`run` 也带托盘了**，不再依赖会失败的 pystray：
+① `run` 启动时先 `desktop.ensure_tray()`，失败才退回 pystray；退出时 `stop_tray()` 收掉图标
+（避免留下一个写着「后台采集中」的僵尸图标）；
+② 单实例：托盘脚本内 `Local\presence-tray-icon` 互斥锁 + `tray.pid` 文件双重保证，
+GUI 关窗与 `run` 启动不会叠出两个图标；
+③ 新增本地控制通道 `control.py`（JSON 行文件）：托盘菜单的「暂停 15 分钟 / 立即上报 /
+停止采集」通过 `pythonw -m presence_win control <cmd>` 写命令，采集主循环每 tick
+`drain()` 执行；命令带时间戳（>5 分钟丢弃）、白名单（pause/resume/flush/quit）、
+读后立刻截断（不重复执行）；
+④ 新增 `presence_win control` 子命令，命令行也能做同样的操作；
+⑤ 真机实测：`run` → 托盘出现（`tray.pid`=18340）；`control pause` → 文件被采集进程取走；
+`control quit` → 采集进程 10 秒内干净退出、托盘同步消失、`tray.pid` 清理。 |
