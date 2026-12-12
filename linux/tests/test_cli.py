@@ -521,3 +521,19 @@ def test_init_rejects_private_http_without_flag(
     )
     assert code == 2
     assert "allow_private_http" in capsys.readouterr().err
+
+def test_queue_path_is_isolated_when_presence_home_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """多实例：设了 PRESENCE_HOME 就必须用自己的队列，不能共用默认队列。"""
+    monkeypatch.setenv("PRESENCE_HOME", str(tmp_path / "inst"))
+    raw = cli.build_config_mapping(base_url="https://x/api/v1", device_id="dev1")
+    assert raw["queue"]["path"] == str((tmp_path / "inst").resolve() / "queue.db")
+
+
+def test_queue_path_defaults_to_xdg_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PRESENCE_HOME", raising=False)
+    raw = cli.build_config_mapping(base_url="https://x/api/v1", device_id="dev1")
+    assert raw["queue"]["path"] == "~/.local/state/presence/queue.db"

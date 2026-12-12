@@ -755,3 +755,22 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 **回归**：backend **183 passed** · frontend **73 passed**（tsc + build 通过）· core **110 passed** ·
 linux **156 passed**；四套 ruff 全绿。
 
+---
+
+## 11. 接入内网部署实例（2026-12-12，第六轮）
+
+- 目标实例：`http://10.2.3.27:8081`（openresty + 本仓库 HEAD 构建，`main-BkFU0KXJ.js` 与本地
+  构建产物一致；`page` 块存在）。探测结论：`/healthz` ok、公开接口 200、上报端点返回
+  JSON `401 invalid_token`（反代与协议链路正常）。
+- **拦路石**：客户端只允许 `127.0.0.1/localhost` 用 http → 新增 `server.allow_private_http`
+  （默认 false，仅放行 RFC1918 / 100.64/10 / IPv6 ULA / `.local` 等内网后缀；公网仍拒绝），
+  CLI 对应 `presence-client init --allow-private-http`。core +15 / linux +2 测试。
+- **接入结果**：`dev_9bdaeb7e`（thinkpad T440p）上报成功，远端公开页五项字段可见
+  （`battery_percent` / `charging` / `online` / `power_mode` / `uptime_seconds`），
+  `last_seen` 秒级新鲜，客户端已常驻（独立 `PRESENCE_HOME=~/.config/presence-remote`）。
+- **顺带修复多实例隐患**：`init` 原先把队列路径写死为 `~/.local/state/presence/queue.db`，
+  同机两个实例会共用队列（条目可能被另一个实例发出、挂到错误设备上）。现在设置
+  `PRESENCE_HOME` 时队列落在该目录内（`$PRESENCE_HOME/queue.db`），默认行为不变。
+
+**回归**：core **125 passed** · linux **158 passed** · backend 188 · frontend 73；ruff/tsc 全绿。
+

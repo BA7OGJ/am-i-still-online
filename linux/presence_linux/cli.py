@@ -34,6 +34,22 @@ DEFAULT_KIND = "laptop"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 CONFIG_FILE_MODE = 0o600
 
+#: 未设置 PRESENCE_HOME 时的队列位置（遵循 XDG state 目录习惯）。
+DEFAULT_QUEUE_PATH = "~/.local/state/presence/queue.db"
+
+
+def default_queue_path() -> str:
+    """队列路径：设置 PRESENCE_HOME 时落在该目录内，避免多实例共用同一个队列。
+
+    两个实例共用队列会导致「A 实例入队的条目被 B 实例发出去」——数据会挂到错误设备上，
+    还会互相制造 `duplicate_seq`。默认行为（不设 PRESENCE_HOME）保持不变。
+    """
+    override = os.environ.get("PRESENCE_HOME")
+    if override:
+        return str(credentials.default_dir() / "queue.db")
+    return DEFAULT_QUEUE_PATH
+
+
 #: 生成配置时的模块开关：只开这四项。
 EXAMPLE_MODULES: dict[str, bool] = {
     "uptime": True,
@@ -172,7 +188,7 @@ def build_config_mapping(
         "log_level": "info",
         "modules": dict(EXAMPLE_MODULES),
         "queue": {
-            "path": "~/.local/state/presence/queue.db",
+            "path": default_queue_path(),
             "max_items": 2880,
             "max_backfill": 200,
         },
