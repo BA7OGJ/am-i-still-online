@@ -70,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_KIND,
         help="设备类型（自动注册时上报）",
     )
+    init_parser.add_argument(
+        "--allow-private-http",
+        action="store_true",
+        help="允许对私有网段（10/8、172.16/12、192.168/16、100.64/10、IPv6 ULA）使用明文 http",
+    )
     init_parser.add_argument("--force", action="store_true", help="覆盖已存在的配置文件")
 
     run_parser = subparsers.add_parser("run", help="启动采集上报主循环")
@@ -133,7 +138,11 @@ def _cmd_init(args: argparse.Namespace) -> int:
             raise CliError("Token 不能为空")
 
     backend = credentials.save_token(device_id, token)
-    raw = build_config_mapping(base_url=args.base_url, device_id=device_id)
+    raw = build_config_mapping(
+        base_url=args.base_url,
+        device_id=device_id,
+        allow_private_http=bool(args.allow_private_http),
+    )
     # 先校验再落盘，避免写出 core 拒绝的配置。
     ClientConfig.from_mapping(raw)
     _write_config(config_path, raw)
@@ -144,15 +153,20 @@ def _cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_config_mapping(*, base_url: str, device_id: str) -> dict[str, Any]:
+def build_config_mapping(
+    *, base_url: str, device_id: str, allow_private_http: bool = False
+) -> dict[str, Any]:
     """生成 init 落盘的配置（不含任何 Token 键）。"""
+    server: dict[str, Any] = {
+        "base_url": base_url.rstrip("/"),
+        "device_id": device_id,
+        "verify_tls": True,
+        "timeout_seconds": 8,
+    }
+    if allow_private_http:
+        server["allow_private_http"] = True
     return {
-        "server": {
-            "base_url": base_url.rstrip("/"),
-            "device_id": device_id,
-            "verify_tls": True,
-            "timeout_seconds": 8,
-        },
+        "server": server,
         "heartbeat_seconds": 30,
         "collect_interval_seconds": 15,
         "log_level": "info",

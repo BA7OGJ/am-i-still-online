@@ -10,6 +10,7 @@ from presence_client_core.config import (
     ClientConfig,
     ConfigError,
     KeyboardConfig,
+    is_private_http_host,
     sanitize_display_name,
 )
 
@@ -221,3 +222,70 @@ def test_keyboard_active_window_minimum_is_one_minute() -> None:
     ok = {**BASE, "keyboard": {"active_window_seconds": 60}}
     assert ClientConfig.from_mapping(ok).keyboard.active_window_seconds == 60
 
+def test_private_http_requires_explicit_opt_in(tmp_path: Path) -> None:
+    """内网明文默认拒绝；显式开关后才放行，且只放行私有网段。"""
+    base = {
+        "server": {"base_url": "http://10.2.3.27:8081/api/v1", "device_id": "dev_1"},
+        "queue": {"path": str(tmp_path / "queue.db")},
+    }
+    with pytest.raises(ConfigError, match="必须使用 https"):
+        ClientConfig.from_mapping(base)
+
+    allowed = {
+        **base,
+        "server": {**base["server"], "allow_private_http": True},
+    }
+    config = ClientConfig.from_mapping(allowed)
+    assert config.server.allow_private_http is True
+    assert config.server.base_url == "http://10.2.3.27:8081/api/v1"
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://8.8.8.8/api/v1",
+        "http://example.com/api/v1",
+        "http://172.32.0.1/api/v1",  # 172.16/12 之外
+    ],
+)
+def test_private_http_flag_never_allows_public_hosts(tmp_path: Path, base_url: str) -> None:
+    with pytest.raises(ConfigError, match="只允许私有网段"):
+        ClientConfig.from_mapping(
+            {
+                "server": {
+                    "base_url": base_url,
+                    "device_id": "dev_1",
+                    "allow_private_http": True,
+                },
+                "queue": {"path": str(tmp_path / "queue.db")},
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("http://127.0.0.1:8081/api/v1", True),
+        ("http://localhost:8000/api/v1", True),
+        ("http://10.0.0.5/api/v1", True),
+        ("http://172.16.5.4/api/v1", True),
+        ("http://192.168.1.20/api/v1", True),
+        ("http://100.84.124.2:8081/api/v1", True),
+        ("http://nas.local/api/v1", True),
+        ("http://8.8.8.8/api/v1", False),
+        ("http://172.32.0.1/api/v1", False),
+        ("https://example.com/api/v1", False),
+    ],
+)
+def test_is_private_http_host(url: str, expected: bool) -> None:
+    assert is_private_http_host(url) is expected
+
+
+def test_loopback_http_needs_no_flag(tmp_path: Path) -> None:
+    config = ClientConfig.from_mapping(
+        {
+            "server": {"base_url": "http://127.0.0.1:8000/api/v1", "device_id": "dev_1"},
+            "queue": {"path": str(tmp_path / "queue.db")},
+        }
+    )
+    assert config.server.allow_private_http is False

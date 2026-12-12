@@ -1,9 +1,14 @@
 # am-i-still-online · 个人状态上报系统
 
-一个**由设备所有者自主控制、以隐私保护为核心**的自部署个人状态页：
+一个**由设备所有者自主控制、能优雅的显示状态**的自部署个人状态页：
 朋友打开公开页面，能在几秒内大致判断你现在是否在用手机或电脑、是否适合联系你。
 
-它**不是**监控系统、不是考勤系统、**不是**键盘记录器。
+
+>基于https://github.com/sleepy-project/sleepy#preview的灵感做的，个人感觉有点重复造轮子了。 
+>这个项目使用了大量的agent辅助制作完成，以下是协作开发的模型：gpt 5.6luma（写服务端的core），claude opus5.5提供部分提示词和ui设计（其实是作者的账号被ban了），deepseek 4.1flash 1017（最大的苦力），qwen 4max（打包服务端和调试）  
+
+>参演的agent工具有：deepseek harness，codex，opencode，claude code
+这个README是大肥鱼写的喵
 
 > 目标与硬约束见 [`agent.md`](agent.md)；实施文档见 [`docs/`](docs/00-README.md)；
 > 跨轮进度与决策见 [`PROGRESS.md`](PROGRESS.md)；界面定制见 [`UI.md`](UI.md)。

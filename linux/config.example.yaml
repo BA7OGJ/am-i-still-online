@@ -14,6 +14,9 @@ server:
   timeout_seconds: 8
   # Token 不写在这里；如需指定凭据文件路径可设置 token_file（仅路径，不含 Token）
   # token_file: ~/.config/presence/token
+  # 内网自部署（如 http://10.2.3.27:8081/api/v1）没有证书时，显式放行明文 http；
+  # 只对私有网段生效，公网地址即使打开也仍被拒绝。默认关闭。
+  # allow_private_http: true
 
 heartbeat_seconds: 30
 collect_interval_seconds: 15

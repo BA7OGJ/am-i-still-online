@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from dataclasses import dataclass, field
@@ -56,7 +57,15 @@ _TOP_LEVEL_KEYS = {
     "show_window_title",
     "keyboard",
 }
-_SERVER_KEYS = {"base_url", "device_id", "token_file", "verify_tls", "timeout_seconds"}
+_SERVER_KEYS = {
+    "base_url",
+    "device_id",
+    "token_file",
+    "verify_tls",
+    "timeout_seconds",
+    # 局域网自部署通常没有证书：允许对**私有网段**显式放行明文 http。
+    "allow_private_http",
+}
 _QUEUE_KEYS = {"path", "max_items", "max_backfill"}
 _KEYBOARD_KEYS = {
     "enabled",
@@ -96,6 +105,39 @@ def _expand(path: str) -> str:
     portable = _WINDOWS_ENV_PATTERN.sub(_replace_windows, path)
     portable = _POSIX_ENV_PATTERN.sub(_replace_posix, portable)
     return os.path.expanduser(os.path.expandvars(portable))
+
+
+_LOOPBACK_URL = re.compile(r"^http://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?", re.IGNORECASE)
+#: 没有证书、但属于"自己家/公司内网"的主机名后缀（无法离线解析域名，只能按后缀放行）。
+_PRIVATE_HOST_SUFFIXES = (".local", ".lan", ".home", ".internal", ".intranet")
+
+
+def is_private_http_host(url: str) -> bool:
+    """判断 http URL 的主机是否属于私有网段/内网后缀。
+
+    只认字面量 IP（RFC1918、CGNAT 100.64/10、IPv6 ULA）与常见内网后缀；
+    公网 IP 与普通域名一律 False —— 明文只在"确实关在局域网里"时放行。
+    """
+    match = re.match(r"^http://([^/:]+|\[[^\]]+\])(:\d+)?", url, re.IGNORECASE)
+    if match is None:
+        return False
+    host = match.group(1).strip("[]").lower()
+    if host in {"localhost", "::1"}:
+        return True
+    if host.endswith(_PRIVATE_HOST_SUFFIXES):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.is_loopback:
+        return True
+    if address.version == 6:
+        return address in ipaddress.ip_network("fc00::/7")
+    return any(
+        address in ipaddress.ip_network(net)
+        for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+    )
 
 
 def _require_mapping(value: Any, label: str) -> dict[str, Any]:
@@ -147,6 +189,9 @@ class ServerConfig:
     verify_tls: bool = True
     timeout_seconds: float = 8.0
     token_file: str | None = None
+    #: 显式允许对私有网段（RFC1918 / CGNAT / IPv6 ULA）使用明文 http。
+    #: 默认 False；公网地址永远不允许明文，即使打开该开关。
+    allow_private_http: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,10 +266,18 @@ class ClientConfig:
         base_url = _non_empty_str(server_raw.get("base_url"), "server.base_url")
         if not re.match(r"^https?://[^\s]+$", base_url):
             raise ConfigError("server.base_url 必须是 http(s) URL")
-        if base_url.startswith("http://") and not re.match(
-            r"^http://(127\.0\.0\.1|localhost)(:\d+)?", base_url
-        ):
-            raise ConfigError("非本机服务必须使用 https")
+        allow_private_http = _bool(
+            server_raw.get("allow_private_http", False), "server.allow_private_http"
+        )
+        if base_url.startswith("http://") and _LOOPBACK_URL.match(base_url) is None:
+            if not allow_private_http:
+                raise ConfigError(
+                    "非本机服务必须使用 https（内网明文需显式 server.allow_private_http: true）"
+                )
+            if not is_private_http_host(base_url):
+                raise ConfigError(
+                    "server.allow_private_http 只允许私有网段地址，公网必须使用 https"
+                )
 
         device_id = _non_empty_str(server_raw.get("device_id"), "server.device_id")
         if not re.match(r"^[A-Za-z0-9_-]{1,40}$", device_id):
@@ -239,6 +292,7 @@ class ClientConfig:
             verify_tls=_bool(server_raw.get("verify_tls", True), "server.verify_tls"),
             timeout_seconds=float(server_raw.get("timeout_seconds", 8.0)),
             token_file=token_file,
+            allow_private_http=allow_private_http,
         )
 
         modules_raw = _require_mapping(root.get("modules", {}), "modules")

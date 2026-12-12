@@ -473,3 +473,51 @@ def test_cli_does_not_write_token_into_config_on_disk(
     )
     raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     assert TOKEN not in json.dumps(raw, ensure_ascii=False)
+
+def test_init_writes_allow_private_http_when_flag_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """内网明文部署：只有显式 --allow-private-http 才会写进配置。"""
+    monkeypatch.setattr(credentials, "save_token", lambda d, t: "file")
+    config_path = tmp_path / "config.yaml"
+
+    code = cli.main(
+        [
+            "init",
+            "--config",
+            str(config_path),
+            "--base-url",
+            "http://10.2.3.27:8081/api/v1",
+            "--device-id",
+            "dev_1",
+            "--token",
+            TOKEN,
+            "--allow-private-http",
+        ]
+    )
+
+    assert code == 0
+    config = ClientConfig.load(config_path)
+    assert config.server.allow_private_http is True
+    assert config.server.base_url == "http://10.2.3.27:8081/api/v1"
+
+
+def test_init_rejects_private_http_without_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(credentials, "save_token", lambda d, t: "file")
+    code = cli.main(
+        [
+            "init",
+            "--config",
+            str(tmp_path / "config.yaml"),
+            "--base-url",
+            "http://10.2.3.27:8081/api/v1",
+            "--device-id",
+            "dev_1",
+            "--token",
+            TOKEN,
+        ]
+    )
+    assert code == 2
+    assert "allow_private_http" in capsys.readouterr().err

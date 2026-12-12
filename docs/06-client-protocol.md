@@ -133,6 +133,23 @@ show_unmapped_name: false
 | 429 | 读取 `Retry-After` 等待 |
 | 503 | 同网络错误处理 |
 
+## 8.1 内网明文部署（`allow_private_http`）
+
+自部署在内网（如 `http://10.2.3.27:8081/api/v1`）通常没有 TLS 证书，而客户端默认
+**只允许 `127.0.0.1` / `localhost` 使用 http**。要接入这类实例，需在 `server` 段显式打开开关：
+
+```yaml
+server:
+  base_url: http://10.2.3.27:8081/api/v1
+  allow_private_http: true      # 默认 false
+```
+
+- 只对**私有网段**生效：`10/8`、`172.16/12`、`192.168/16`、`100.64/10`（Tailscale 等）、
+  IPv6 ULA `fc00::/7`，以及 `.local` / `.lan` / `.home` / `.internal` / `.intranet` 后缀；
+- 公网 IP 与普通域名**即使打开该开关也仍然拒绝**——明文只在确实关在局域网里时放行；
+- `presence-client init` 对应参数：`--allow-private-http`；
+- 能上证书就上证书：这个开关服务的是内网自测与无域名部署，不是给公网用的。
+
 ## 9. 本地配置（YAML）示例
 
 ```yaml
