@@ -94,6 +94,29 @@ export interface AdminPresence {
 
 export type SettingsMap = Record<string, Record<string, unknown>>;
 
+/** 键值（字段定义）。privacy: public 公开 / private 存但不公开 / hidden 停用。 */
+export type FieldPrivacy = "public" | "private" | "hidden";
+
+export interface FieldDefinition {
+  key: string;
+  label: string;
+  value_type: string;
+  unit: string | null;
+  icon: string | null;
+  privacy: FieldPrivacy;
+  enum_values: string[] | null;
+  ttl_seconds: number;
+  min_interval_seconds: number;
+  builtin: boolean;
+}
+
+export interface FieldPatchPayload {
+  label?: string;
+  privacy?: FieldPrivacy;
+  ttl_seconds?: number;
+  min_interval_seconds?: number;
+}
+
 export interface AdminApi {
   session(): Promise<AdminSession>;
   listDevices(): Promise<AdminDevice[]>;
@@ -103,6 +126,9 @@ export interface AdminApi {
   revokeToken(tokenId: string): Promise<void>;
   getSettings(): Promise<SettingsMap>;
   putSetting(key: string, value: Record<string, unknown>): Promise<void>;
+  listFields(): Promise<FieldDefinition[]>;
+  patchField(key: string, payload: FieldPatchPayload): Promise<FieldDefinition>;
+  deleteField(key: string): Promise<{ removed_values: number }>;
   getPresence(): Promise<AdminPresence>;
   setManual(value: ManualStatusValue): Promise<void>;
   clearManual(): Promise<void>;
@@ -185,6 +211,20 @@ export function createApi(token: string): AdminApi {
     putSetting: async (key, value) => {
       await call<{ ok: boolean }>(`/settings/${key}`, { method: "PUT", body: { value } });
     },
+    listFields: async () => (await call<{ fields: FieldDefinition[] }>("/fields")).fields,
+    patchField: async (key, payload) =>
+      (
+        await call<{ ok: boolean; field: FieldDefinition }>(`/fields/${key}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).field,
+    deleteField: async (key) =>
+      (
+        await call<{ ok: boolean; key: string; removed_values: number }>(`/fields/${key}`, {
+          method: "DELETE",
+        })
+      ),
     getPresence: () => call<AdminPresence>("/presence"),
     setManual: async (value) => {
       await call<{ ok: boolean }>("/presence/manual", { method: "PUT", body: value });

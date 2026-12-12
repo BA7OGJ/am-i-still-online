@@ -74,7 +74,7 @@ npm run dev     # 公开页 http://127.0.0.1:5173/ ；管理台 /admin.html
 | 页面 | 地址 | 说明 |
 |---|---|---|
 | 公开页 | `/` | 访客看的状态页，无鉴权 |
-| 管理台 | `/admin.html` | 粘贴管理员 Token 登录；设备、Token、设置、一键控制 |
+| 管理台 | `/admin.html` | 粘贴管理员 Token 登录；设备、Token、**键值管理**、设置、一键控制 |
 
 两个入口**独立打包**，只共享设计令牌（`tokens.css`），互不引用。
 改界面看 [`UI.md`](UI.md)。
@@ -156,9 +156,9 @@ cd linux && pytest && ruff check .
 
 | 位置 | 命令 | 最近结果 |
 |---|---|---|
-| `backend/` | `.venv\Scripts\python -m pytest` | **154 passed** |
+| `backend/` | `.venv\Scripts\python -m pytest` | **167 passed** |
 | `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
-| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **51 passed** / 通过 / 两个入口都产出 |
+| `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **58 passed** / 通过 / 两个入口都产出 |
 | `core/` | `pytest` / `ruff check .` | **82 passed** / 全绿 |
 | `linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
 | `clients/windows/` | `pytest` / `ruff check .` | **65 passed** / 全绿 |

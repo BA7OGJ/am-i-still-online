@@ -45,6 +45,71 @@ describe("admin api", () => {
     );
   });
 
+  it("键值列表解包 fields，并保留枚举与内置标记", async () => {
+    mockFetch({
+      status: 200,
+      body: {
+        fields: [
+          {
+            key: "power_mode",
+            label: "电源模式",
+            value_type: "enum",
+            unit: null,
+            icon: "battery",
+            privacy: "public",
+            enum_values: ["performance", "balanced", "power-saver"],
+            ttl_seconds: 300,
+            min_interval_seconds: 60,
+            builtin: true,
+          },
+        ],
+      },
+    });
+    const fields = await createApi("t").listFields();
+    expect(fields).toHaveLength(1);
+    expect(fields[0]?.enum_values).toEqual(["performance", "balanced", "power-saver"]);
+    expect(fields[0]?.builtin).toBe(true);
+  });
+
+  it("PATCH 字段打到 /fields/{key} 且只发可改项", async () => {
+    const spy = mockFetch({
+      status: 200,
+      body: {
+        ok: true,
+        field: {
+          key: "cpu_percent",
+          label: "CPU",
+          value_type: "percentage",
+          unit: "%",
+          icon: "cpu",
+          privacy: "hidden",
+          enum_values: null,
+          ttl_seconds: 300,
+          min_interval_seconds: 30,
+          builtin: true,
+        },
+      },
+    });
+    const field = await createApi("t").patchField("cpu_percent", {
+      privacy: "hidden",
+      ttl_seconds: 300,
+    });
+    expect(field.privacy).toBe("hidden");
+    const call = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/fields/cpu_percent");
+    expect(call[1].method).toBe("PATCH");
+    expect(JSON.parse(String(call[1].body))).toEqual({ privacy: "hidden", ttl_seconds: 300 });
+  });
+
+  it("DELETE 字段返回清掉的历史取值条数", async () => {
+    const spy = mockFetch({ status: 200, body: { ok: true, key: "room_temp", removed_values: 3 } });
+    const result = await createApi("t").deleteField("room_temp");
+    expect(result.removed_values).toBe(3);
+    const call = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("/api/v1/admin/fields/room_temp");
+    expect(call[1].method).toBe("DELETE");
+  });
+
   it("设备列表解包 devices 字段", async () => {
     mockFetch({ status: 200, body: { devices: [{ id: "dev_1" }] } });
     const devices = await createApi("t").listDevices();

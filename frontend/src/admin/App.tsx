@@ -4,13 +4,15 @@ import { ApiError, createApi, type AdminApi, type AdminSession } from "./api";
 import { clearToken, loadToken, saveToken } from "./session";
 import { Dashboard } from "./views/Dashboard";
 import { Devices } from "./views/Devices";
+import { FieldsView } from "./views/FieldsView";
 import { SettingsView } from "./views/SettingsView";
 
-type Tab = "dashboard" | "devices" | "settings";
+type Tab = "dashboard" | "devices" | "fields" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "dashboard", label: "总览" },
   { id: "devices", label: "设备" },
+  { id: "fields", label: "键值" },
   { id: "settings", label: "设置" },
 ];
 
@@ -152,6 +154,9 @@ export function App() {
       ) : null}
       {tab === "devices" ? (
         <Devices api={instance} onChanged={() => refreshSession(instance)} />
+      ) : null}
+      {tab === "fields" ? (
+        <FieldsView api={instance} onChanged={() => refreshSession(instance)} />
       ) : null}
       {tab === "settings" ? (
         <SettingsView api={instance} onChanged={() => refreshSession(instance)} />

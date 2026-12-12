@@ -382,3 +382,19 @@ $env:PYTHONPATH = (Resolve-Path '..\core').Path   # core 未装进 venv 时必�
 
 **回归**：backend **154 passed** · frontend **51 passed** · core **82 passed** · linux **156 passed**；ruff / tsc 全绿。
 
+---
+
+## 9. 键值管理 + 移除 GPU（2026-12-12，第四轮）
+
+- ✅ 管理台新增「键值」页：列出服务端可接收字段，支持三档隐私（公开 / 仅存储 / **停用**）、
+  改 ttl 与最小间隔；内置字段只能停用，自定义字段可删除（同时清历史取值并回报条数）。
+- ✅ 新增接口：`GET /api/v1/admin/fields`、`PATCH /api/v1/admin/fields/{key}`、
+  `DELETE /api/v1/admin/fields/{key}`；不允许改 `key` 与 `value_type`（会造成取值与校验错位）。
+- ✅ 移除 `gpu_percent`：两个客户端都没有 GPU 采集器，服务端留着只会误导。seed 增加
+  **清理已删除内置字段**的逻辑（只清 `builtin=True` 且不在内置表里的，自定义字段不动），
+  已有数据库下次启动自动清掉 gpu 行与其取值。
+- ✅ 实测（运行中的实例）：`GET /admin/fields` 返回 19 个字段、无 gpu；DB 中 gpu 行已删除；
+  停用/恢复 `screen_on` 往返正常；`DELETE` 内置字段返回 400 并提示改用停用。
+- 回归：backend **167 passed** · frontend **58 passed** · ruff / tsc 全绿。
+
+

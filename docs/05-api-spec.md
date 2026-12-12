@@ -361,10 +361,10 @@ SSE 不推送 Private 字段；服务端对每个订阅者走同一公开过滤�
 | DELETE | `/admin/devices/{id}` | 删除设备（级联数据） | ❌ |
 | POST | `/admin/devices/{id}/tokens` | 生成新 Token（旧 Token 保持有效直到撤销） | ✅ |
 | POST | `/admin/tokens/{token_id}/revoke` | 撤销 Token | ✅ |
-| GET | `/admin/fields` | 字段定义列表 | ❌ |
+| GET | `/admin/fields` | 字段定义列表（含 `hidden` 停用字段） | ✅ |
 | POST | `/admin/fields` | 新增自定义字段（类型从枚举选） | ❌ |
-| PATCH | `/admin/fields/{key}` | 修改展示属性、privacy、ttl | ❌ |
-| DELETE | `/admin/fields/{key}` | 删除自定义字段（内置字段不可删） | ❌ |
+| PATCH | `/admin/fields/{key}` | 改 label / privacy（`public`/`private`/`hidden` 停用）/ ttl / 最小间隔；**不允许改 key 与类型** | ✅ |
+| DELETE | `/admin/fields/{key}` | 删除自定义字段（内置字段返回 400，请改用停用）；同时清掉历史取值 | ✅ |
 | GET | `/admin/presence` | 查看当前手动/自动状态 | ✅ |
 | PUT | `/admin/presence/manual` | 设置手动覆盖 `{ "status": "busy", "note": "...", "until": 1765430000 }` | ✅ |
 | DELETE | `/admin/presence/manual` | 取消手动覆盖 | ✅ |

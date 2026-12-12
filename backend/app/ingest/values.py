@@ -51,7 +51,6 @@ RANGES: dict[str, Range] = {
     "cpu_percent": Range(0, 100),
     "memory_percent": Range(0, 100),
     "disk_percent": Range(0, 100),
-    "gpu_percent": Range(0, 100),
     "battery_percent": Range(0, 100),
     "memory_used_mb": Range(0, 10_000_000),
     "uptime_seconds": Range(0, 4_000_000_000),

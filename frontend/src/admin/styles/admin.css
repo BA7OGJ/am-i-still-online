@@ -334,6 +334,35 @@ code {
   color: var(--text-faint);
 }
 
+/* 键值管理表格：小屏下横向滚动，不做卡片化，避免误触下拉框 */
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  display: block;
+  overflow-x: auto;
+}
+.adm-table th,
+.adm-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.adm-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.adm-table code {
+  font-size: 12px;
+  color: var(--text);
+}
+.adm-table .adm-input-num {
+  width: 84px;
+}
+
 @media (max-width: 640px) {
   .adm-shell {
     padding: 16px 12px 48px;

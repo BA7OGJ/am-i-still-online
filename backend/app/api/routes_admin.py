@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_config, get_session
@@ -27,7 +27,14 @@ from app.auth.tokens import (
     require_admin,
     token_prefix,
 )
-from app.db.models import Device, DeviceToken, PresenceState, Setting
+from app.db.models import (
+    Device,
+    DeviceField,
+    DeviceToken,
+    FieldDefinition,
+    PresenceState,
+    Setting,
+)
 from app.db.seed import DEFAULT_SETTINGS
 from app.errors import bad_request, not_found, unprocessable
 from app.presence.service import ensure_state_row
@@ -344,6 +351,90 @@ def revoke_token(token_id: str, session: Session = Depends(get_session)) -> dict
         token.revoked_at = _now()
         session.commit()
     return {"ok": True, "token_id": token.id, "revoked_at": token.revoked_at}
+
+
+# ----------------------------------------------------------------- 键值/字段管理
+class FieldUpdate(BaseModel):
+    """字段定义的可改项。
+
+    刻意不允许改 `key` / `value_type` / `enum_values`：改类型会让已有取值与校验规则错位，
+    比"停用再新建"危险得多。需要换类型时请停用旧字段、再走自定义字段流程。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, min_length=1, max_length=64)
+    privacy: Literal["public", "private", "hidden"] | None = None
+    ttl_seconds: int | None = Field(default=None, ge=5, le=86400)
+    min_interval_seconds: int | None = Field(default=None, ge=1, le=3600)
+
+
+def _field_dict(row: FieldDefinition) -> dict[str, Any]:
+    return {
+        "key": row.key,
+        "label": row.label,
+        "value_type": row.value_type,
+        "unit": row.unit,
+        "icon": row.icon,
+        "privacy": row.privacy,
+        "enum_values": row.enum_values,
+        "ttl_seconds": row.ttl_seconds,
+        "min_interval_seconds": row.min_interval_seconds,
+        "builtin": row.builtin,
+    }
+
+
+def _field_or_404(session: Session, key: str) -> FieldDefinition:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,47}", key):
+        raise bad_request("字段名非法")
+    row = session.get(FieldDefinition, key)
+    if row is None:
+        raise not_found("字段不存在")
+    return row
+
+
+@router.get("/fields")
+def list_fields(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """列出所有可接收的键及其类型/隐私/新鲜度配置（含已停用的 hidden 字段）。"""
+    rows = session.scalars(select(FieldDefinition).order_by(FieldDefinition.key)).all()
+    return {"fields": [_field_dict(row) for row in rows]}
+
+
+@router.patch("/fields/{key}")
+def patch_field(
+    key: str, payload: FieldUpdate, session: Session = Depends(get_session)
+) -> dict[str, Any]:
+    """改标签 / 隐私（public / private / hidden=停用）/ 新鲜度阈值。
+
+    停用（`privacy="hidden"`）是可逆的：上报会被服务端拒收，但历史取值保留。
+    """
+    row = _field_or_404(session, key)
+    if payload.label is not None:
+        row.label = payload.label.strip()
+    if payload.privacy is not None:
+        row.privacy = payload.privacy
+    if payload.ttl_seconds is not None:
+        row.ttl_seconds = payload.ttl_seconds
+    if payload.min_interval_seconds is not None:
+        row.min_interval_seconds = payload.min_interval_seconds
+    session.commit()
+    return {"ok": True, "field": _field_dict(row)}
+
+
+@router.delete("/fields/{key}")
+def delete_field(key: str, session: Session = Depends(get_session)) -> dict[str, Any]:
+    """物理删除一个**自定义**字段（含已上报的取值）。
+
+    内置字段不允许删除：它由代码内置表维护，删了下一次启动会被重新种回来，
+    只会造成"删了又回来"的困惑——请改用停用。
+    """
+    row = _field_or_404(session, key)
+    if row.builtin:
+        raise bad_request("内置字段不支持删除，请改为停用（privacy=hidden）")
+    removed = session.execute(delete(DeviceField).where(DeviceField.field_key == key)).rowcount
+    session.delete(row)
+    session.commit()
+    return {"ok": True, "key": key, "removed_values": removed or 0}
 
 
 @router.get("/settings")

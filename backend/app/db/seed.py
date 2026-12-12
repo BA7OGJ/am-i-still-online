@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.models import FieldDefinition, Setting
+from app.db.models import DeviceField, FieldDefinition, Setting
 
 # key, label, value_type, privacy, ttl_seconds, min_interval_seconds, unit, icon, enum_values
 #
@@ -21,7 +21,6 @@ BUILTIN_FIELDS: tuple[tuple[str, str, str, str, int, int, str | None, str | None
     ("memory_percent", "内存", "percentage", "public", 120, 15, "%", "memory"),
     ("memory_used_mb", "已用内存", "integer", "private", 120, 30, "MB", "memory"),
     ("disk_percent", "磁盘", "percentage", "private", 300, 60, "%", "disk"),
-    ("gpu_percent", "GPU", "percentage", "private", 120, 30, "%", "gpu"),
     ("battery_percent", "电量", "percentage", "public", 300, 60, "%", "battery"),
     ("charging", "充电中", "boolean", "public", 300, 60, None, "battery"),
     ("power_mode", "电源模式", "enum", "public", 300, 60, None, "battery"),
@@ -156,8 +155,30 @@ def field_definition_rows() -> list[FieldDefinition]:
     return rows
 
 
+def _prune_removed_builtin_fields(session: Session) -> list[str]:
+    """删掉代码里已不存在、但库里还留着的**内置**字段。
+
+    只在字段仍是 `builtin=True` 时动手：所有者通过管理台新增的自定义字段（builtin=False）
+    永远不会被这里删掉。删除字段同时清掉它已有的取值，避免留下"永远收不到数据"的孤儿行。
+    """
+    current = {row[0] for row in BUILTIN_FIELDS}
+    rows = {row.key: row for row in session.scalars(select(FieldDefinition)).all()}
+    removed: list[str] = []
+    for key in sorted(set(rows) - current):
+        row = rows[key]
+        if not row.builtin:
+            continue
+        session.execute(delete(DeviceField).where(DeviceField.field_key == key))
+        session.delete(row)
+        removed.append(key)
+    return removed
+
+
 def seed_defaults(session: Session) -> None:
     """写入缺失的内置字段与默认设置；已存在的不覆盖（不破坏所有者配置）。"""
+    removed = _prune_removed_builtin_fields(session)
+    if removed:
+        session.flush()
     existing_fields = set(session.scalars(select(FieldDefinition.key)).all())
     for row in field_definition_rows():
         if row.key not in existing_fields:
