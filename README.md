@@ -178,6 +178,7 @@ cd linux && pytest && ruff check .
 | `backend/` | `.venv\Scripts\python -m pytest` | **219 passed** |
 | `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
 | `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **182 passed** / 通过 / 两个入口都产出 |
+| 端到端 | `python scripts/dev.py smoke` | **41/41 项通过**（临时实例 + 真 HTTP + 真 SQLite） |
 | `clients/core/` | `pytest` / `ruff check .` | **150 passed** / 全绿 |
 | `clients/linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
 | `clients/windows/` | `pytest` / `ruff check .` | **119 passed** / 全绿 |
@@ -234,7 +235,7 @@ presence/
 │   ├── 19-ui-guide.md       #   前端技术栈、设计令牌与定制指南（原根目录 UI.md）
 │   └── 20-acceptance-stage3.md  # 阶段 3 验收清单（原根目录 ACCEPTANCE-stage3.md）
 ├── deploy/                  # 部署交付物：OpenResty 站点、离线包使用说明
-├── scripts/                 # 运维脚本：make_deploy_bundle.py / dev.py（本地任务入口）
+├── scripts/                 # 运维脚本：dev.py（任务入口）/ smoke.py（端到端冒烟）/ make_deploy_bundle.py
 ├── docker-compose.yml       # 容器编排（presence-api 单服务，仅监听 127.0.0.1:18080）
 ├── .env.example             # 环境变量模板（含 BUILD_INFO 版本注入说明）
 ├── agent.md                 # 给 AI 代理的工作约定（隐私红线、部署硬约束）
@@ -254,6 +255,16 @@ presence/
 ```
 D:\森林status\presence\        # 本地工作副本（与仓库同名同层）
 D:\森林status\presence-push\   # 推送用工作副本（git checkout，与仓库同布局）
+```
+
+常用命令（Windows / Linux 一致，不需要 `make`）：
+
+```bash
+python scripts/dev.py test     # 四套测试 + ruff/tsc
+python scripts/dev.py smoke    # 端到端冒烟（临时实例，不碰本地演示库）
+python scripts/dev.py check    # 只做静态检查
+python scripts/dev.py build    # 构建前端产物
+python scripts/dev.py bundle   # 打离线部署包
 ```
 
 推送走 `presence-push`，不要在本目录 `git init`；

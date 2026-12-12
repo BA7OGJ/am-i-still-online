@@ -5,9 +5,15 @@
     python scripts/dev.py build       # 构建前端产物到 frontend/dist
     python scripts/dev.py bundle      # 打离线部署包到 ../deploy-out
     python scripts/dev.py check       # 只做静态检查（ruff / tsc / mypy）
+    python scripts/dev.py smoke       # 端到端冒烟（临时实例 + 真 HTTP）
 
 为什么不用 Makefile：本项目主要在 Windows 上开发与推送，`make` 不保证存在；
 这里只用标准库，Windows / Linux 行为一致。
+
+关于临时目录：某些受限环境（例如带沙箱的自动化）里系统 `%TEMP%` 不可写，
+Node 的 `os.tmpdir()` 会直接 EPERM（vitest 会在那里建 worker 目录）。
+所以跑 node 系命令时统一把 TEMP/TMP/TMPDIR 指到 `frontend/node_modules/.vite-tmp`，
+不依赖宿主的临时目录是否可写。
 """
 
 from __future__ import annotations
@@ -26,6 +32,13 @@ def _run(argv: list[str], cwd: Path, env: dict[str, str] | None = None) -> int:
     print(f"\n$ ({cwd.relative_to(ROOT)}) {' '.join(argv)}")
     merged = {**os.environ, **(env or {})}
     return subprocess.call(argv, cwd=cwd, env=merged)
+
+
+def _node_env() -> dict[str, str]:
+    """给 node 系命令准备一个可写的临时目录（见模块 docstring 最后一段）。"""
+    tmp = ROOT / "frontend" / "node_modules" / ".vite-tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    return {"TEMP": str(tmp), "TMP": str(tmp), "TMPDIR": str(tmp)}
 
 
 def _venv_python(*parts: str) -> str | None:
@@ -63,9 +76,9 @@ def cmd_test() -> int:
     node = shutil.which("node")
     if node:
         fe = ROOT / "frontend"
-        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], fe) != 0:
+        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], fe, _node_env()) != 0:
             failures.append("frontend/tsc")
-        if _run([node, "node_modules/vitest/vitest.mjs", "run"], fe) != 0:
+        if _run([node, "node_modules/vitest/vitest.mjs", "run"], fe, _node_env()) != 0:
             failures.append("frontend/vitest")
     else:
         print("跳过 frontend：PATH 里没有 node")
@@ -79,12 +92,18 @@ def cmd_build() -> int:
     if not node:
         print("PATH 里没有 node，无法构建前端")
         return 1
-    return _run([node, "node_modules/vite/bin/vite.js", "build"], ROOT / "frontend")
+    return _run([node, "node_modules/vite/bin/vite.js", "build"], ROOT / "frontend", _node_env())
 
 
 def cmd_bundle() -> int:
     py = _venv_python("clients") or sys.executable
     return _run([py, "scripts/make_deploy_bundle.py", "--out", str(ROOT.parent / "deploy-out")], ROOT)
+
+
+def cmd_smoke() -> int:
+    """端到端冒烟：起一个临时实例走完整契约（真 HTTP + 真 SQLite）。"""
+    py = _venv_python("clients") or sys.executable
+    return _run([py, "scripts/smoke.py"], ROOT)
 
 
 def cmd_check() -> int:
@@ -97,7 +116,7 @@ def cmd_check() -> int:
             failures.append("backend/mypy")
     node = shutil.which("node")
     if node:
-        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], ROOT / "frontend") != 0:
+        if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], ROOT / "frontend", _node_env()) != 0:
             failures.append("frontend/tsc")
     print("\n" + ("静态检查通过" if not failures else "失败项：" + ", ".join(failures)))
     return 0 if not failures else 1
@@ -105,9 +124,15 @@ def cmd_check() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="背包本地任务入口")
-    parser.add_argument("task", choices=["test", "build", "bundle", "check"])
+    parser.add_argument("task", choices=["test", "build", "bundle", "check", "smoke"])
     args = parser.parse_args()
-    return {"test": cmd_test, "build": cmd_build, "bundle": cmd_bundle, "check": cmd_check}[args.task]()
+    return {
+        "test": cmd_test,
+        "build": cmd_build,
+        "bundle": cmd_bundle,
+        "check": cmd_check,
+        "smoke": cmd_smoke,
+    }[args.task]()
 
 
 if __name__ == "__main__":

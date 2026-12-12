@@ -424,6 +424,53 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W17 · 全量回归 + 端到端冒烟 —— ✅ 完成（2026-12-12）
+
+所有者要求「跑一遍能跑的，冒烟测试一下先」。这轮不改业务代码，只补任务入口与回归证据。
+
+**新增 `scripts/smoke.py`（41 项断言）**
+
+起一个**干净数据目录**的临时实例（不碰本地演示库），只用标准库 `urllib` 走真实 HTTP，
+故意**不 import 后端代码**——验证的是「外部客户端按文档能不能跑通」：
+
+| 分组 | 覆盖 |
+|---|---|
+| 健康与版本 | `/healthz`、`/readyz`、`/public/version` 的 `commit`/`built_at` |
+| 公开页 | `theme.mode`（默认 light）、`ui` 配置块、无设备时 `devices: []` |
+| 访客自述 | `CF-Connecting-IP` 优先于 `X-Forwarded-For`；iPhone UA → `mobile` + `iOS` |
+| 鉴权 | 无 Token 401 / 有 Token 200 |
+| 上报 | 注册设备（一次性明文 Token）、`heartbeat`、`fields`（含 `keyboard_avg_kpm`） |
+| 条件文案 | 平均 200 次/分 → 「奋笔疾书」；私有字段不出现在公开 payload |
+| 规则编辑 | 自定义规则立即生效；非法字段 422 |
+| 主题/外观 | `theme.mode` 下发与非法值 422；`ui`（glass/页脚/PSK）下发 |
+| registry | 22 个字段；`keyboard_avg_kpm` float/private/min_interval 60 |
+| 生命周期 | `offline` → 公开页转离线；隐私模式 → `privacy_mode: true`、`devices: []`、无 `profile` |
+
+**真实结果**
+
+```
+python scripts/dev.py test    backend 219 / core 150 / windows 119 / frontend 182 / tsc 通过
+                              clients/linux 184 passed, 2 failed（Windows 权限语义，非本次改动）
+python scripts/dev.py smoke   41/41 项通过
+```
+
+**顺手修的开发环境问题**
+
+`dev.py` 首次跑 vitest 时 19 个文件全报 `EPERM: mkdir ...\Temp\...`：受限环境下系统 `%TEMP%`
+不可写，Node 的 `os.tmpdir()` 直接失败。现在 `dev.py` 跑 node 系命令时把 `TEMP/TMP/TMPDIR`
+指到 `frontend/node_modules/.vite-tmp`，不再依赖宿主临时目录。
+
+**真机渲染抽检（headless Edge dump-dom，非新增依赖）**
+
+对运行中的演示实例（`:5173` + `:8000`）：
+
+- `<html data-theme="light">` ✔；可见文本含昵称/简介/「很可能正在使用设备」/设备卡
+  （CPU 23%、内存 76%、键盘「很少」、运行 12 小时、有线）/「16 秒前」；
+- PSK Reporter 卡（标题 + 打开外链 + 「数据待接入」占位）✔；
+- 访客卡：IP + 桌面/Windows/Edge，外部探测 `62.106.70.123` 且正确提示「两者不一致（可能经代理）」✔；
+- 页脚单行 `© 2026 森林` + 隐私按钮 + 「主题：跟随服务器」✔。
+
+---
 ### W16 · 目录规整（客户端四端同级、清死目录、文档规范化）—— ✅ 完成（2026-12-12）
 
 **背景**：所有者问「这个目录规范吗」。诊断结论是主干没问题（monorepo 分层清晰、测试跟包、
