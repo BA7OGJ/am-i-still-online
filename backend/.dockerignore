@@ -1,0 +1,11 @@
+# 构建上下文里不需要的东西：本地虚拟环境、测试数据、缓存。
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.pytest_data/
+.pytest-tmp/
+.ruff_cache/
+.mypy_cache/
+tests/
+*.egg-info/

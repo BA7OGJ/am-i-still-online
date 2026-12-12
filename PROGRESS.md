@@ -427,6 +427,29 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W13 · 部署交付物（容器环境契约）—— 🟡 文件已就绪，待服务器验证（2026-12-12）
+
+所有者准备在服务器上开容器，本轮给出「可接受的配置环境」并落成文件（都在仓库里）：
+
+| 文件 | 作用 |
+|---|---|
+| `docker-compose.yml` | 项目名固定 `presence`；单服务 `api`；端口 `127.0.0.1:${PRESENCE_API_PORT:-18080}`（**不对外**）；`./data` 唯一持久卷；非 root、`read_only`、`cap_drop: ALL`、`no-new-privileges`；内存 256m / 0.5 核；json-file 日志 3×10m；healthcheck 打 `/readyz` |
+| `backend/Dockerfile` | `python:3.12-slim`；源码树放 `/app`（启动迁移要按 `parents[2]` 找 `alembic.ini`，装进 site-packages 会找不到）；uid 10001；`uvicorn --proxy-headers --forwarded-allow-ips "*"`（端口只发布在回环，XFF 才可信，按 IP 限流才准） |
+| `backend/.dockerignore` | 排除 `.venv`、测试数据、缓存、`tests/` |
+| `deploy/openresty/presence.conf` | 只新增站点文件：`127.0.0.1:8080` 监听；`real_ip_header CF-Connecting-IP`（拿访客真实 IP）；安全响应头；`/` 静态 + `/assets/` 长缓存（用 `expires` 而非 `add_header`，避免丢掉 server 级安全头）；`/api/` 与 `/api/v1/admin/` 反代到 `127.0.0.1:18080`；管理台留 IP 白名单位置；`client_max_body_size 16k` 与服务端一致 |
+| `deploy/openresty/presence-zones.conf` | **可选**反代层限流区（须在 http 块，放 `conf.d/`；主配置不 include 时**不要**为它改全局配置） |
+| `deploy/README.md` | 环境契约：宿主机要求、目录布局、环境变量表、端口/卷契约、预检清单、上线步骤、验收、备份/升级/回滚、明确不做的 5 条、待确认 3 个问题 |
+| `docs/15` | 顶部加指针，声明与 `deploy/README.md` 冲突时以后者为准 |
+
+**未验证（本机没有 Docker / OpenResty）**：镜像未在本机 `docker build`，站点文件未在本机
+`openresty -t`。服务器上必须按 `deploy/README.md` §6/§7 先跑预检再 `docker compose build`
+与 `openresty -t`，任一步报错把输出发我。
+
+**待所有者回答**：① OpenResty 是宿主进程还是容器（决定 `proxy_pass` 用回环还是容器网络别名）；
+② 主配置是否 include `conf.d/*.conf`（决定反代层限流能否用）；③ 域名/隧道名与管理台保护方式。
+
+---
+
 ### W12 · 键盘状态接入（KeyStats 累计计数 → 布尔值 + 浮点数）—— ✅ 完成（2026-12-12）
 
 **所有者要求（本轮红线）**
