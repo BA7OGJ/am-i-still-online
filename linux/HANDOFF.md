@@ -1,6 +1,7 @@
 # Linux 客户端 · 开发交接（2026-12-11 第二轮，按所有者指令暂停：笔记本快没电）
 
-> 范围：`presence/clients/linux/` + `presence/clients/core/` 的 `config.py`（只加键）。
+> 范围：本仓库的 `linux/` + `core/presence_client_core/config.py`（只加键）。
+> 仓库：`git@github.com:BA7OGJ/am-i-still-online.git`（`main`）。工作区根目录即项目根，不再有 `presence/` 层级。
 > 本轮做的是**采集范围收缩**：只采 `uptime` / `battery` / `power mode` / `online`，
 > 并捕获**挂起**与**关机**信号；与服务端的通信协议一个字节没改。
 > **当前状态：源码已全部改完，测试写了 5 个新文件、3 个待补，pytest/ruff 本轮还没跑过。**
@@ -106,7 +107,7 @@
 
 ---
 
-## 6. 与旧文档的差异（`docs/10` 已不适用，只作历史参考）
+## 6. 与旧文档的差异（`docs/10`、`agent.md` 属于旧项目，未随仓库迁移，只作历史参考）
 
 - 不再有 `foreground` / `screen_lock` / `last_input` / `network` / `cpu` / `memory` / `disk` 采集；
 - 不再需要 `python3-xlib`、`python3-dbus`、`gir1.2-glib-2.0`、`python3-psutil`；
