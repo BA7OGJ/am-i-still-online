@@ -31,6 +31,7 @@ from .autostart import disable as autostart_disable
 from .autostart import enable as autostart_enable
 from .autostart import status as autostart_status
 from .credentials import CredentialStore, get_store
+from .desktop import client_collecting, launch_tray, spawn_config_gui
 from .gui import main as gui_main
 from .runtime import Runtime, build_client
 from .tray import build_tray
@@ -105,7 +106,7 @@ show_window_title: false
 keyboard:
   enabled: false
   # 累计计数来源（docs/11 §2）：keystats = 只读 KeyStats 数据；http = 本地回环接收端。
-  # keystats 支持两种发行版：v1.0.2 的 <安装目录>\Data\key-stats.db，或 demo 版的 daily_stats.json。
+  # keystats 支持两种发行版：v1.0.2 的 <安装目录>/Data/key-stats.db，或 demo 版的 daily_stats.json。
   source: keystats
   source_path: '%LOCALAPPDATA%\\KeyStats\\daily_stats.json'
   # 一分钟内累计敲击 ≥ 该值即判定为「活跃」（默认 50）。
@@ -295,9 +296,31 @@ def cmd_autostart(args: argparse.Namespace) -> int:
 
 # ---------------------------------------------------------------- config-gui
 def cmd_config_gui(args: argparse.Namespace) -> int:
-    """打开键盘接入配置窗口；退出码与 ``gui.main`` 一致（0 成功 / 2 环境不支持）。"""
+    """打开客户端配置窗口。
+
+    ``--detach``：用 ``pythonw`` 另起一个无控制台的进程后立即返回——
+    适合从命令行/快捷方式启动「不想留一个黑框」的场景。窗口关闭时会自动拉起托盘。
+    不加 ``--detach`` 时阻塞到窗口关闭，退出码与 ``gui.main`` 一致（0 成功 / 2 环境不支持）。
+    """
     config_path = Path(args.config) if args.config else default_config_path()
+    if getattr(args, "detach", False):
+        if not spawn_config_gui(config_path):
+            print("启动图形界面失败：找不到可用的 pythonw.exe", file=sys.stderr)
+            return 2
+        return 0
     return gui_main(config_path)
+
+
+# -------------------------------------------------------------------- tray
+def cmd_tray(args: argparse.Namespace) -> int:
+    """只启动托盘图标（不开配置窗口），用于手动把托盘找回来。"""
+    config_path = Path(args.config) if args.config else default_config_path()
+    collecting = client_collecting()
+    if launch_tray(config_path, collecting=collecting) is None:
+        print("启动托盘失败：PowerShell 不可用？", file=sys.stderr)
+        return 1
+    print("托盘已启动（后台采集中）" if collecting else "托盘已启动（采集未运行）")
+    return 0
 
 
 # -------------------------------------------------------------------- 主入口
@@ -328,9 +351,17 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument("--config", help="配置文件路径")
 
     gui_parser = subparsers.add_parser(
-        "config-gui", help="打开键盘接入配置窗口（图形界面，tkinter）"
+        "config-gui", help="打开客户端配置窗口（图形界面，tkinter）"
     )
     gui_parser.add_argument("--config", help="配置文件路径（默认与 run / status 相同）")
+    gui_parser.add_argument(
+        "--detach",
+        action="store_true",
+        help="用 pythonw 另起无控制台进程后立即返回（关闭窗口时会自动拉起托盘）",
+    )
+
+    tray_parser = subparsers.add_parser("tray", help="启动托盘图标（.NET，无控制台）")
+    tray_parser.add_argument("--config", help="配置文件路径（默认与 run / status 相同）")
 
     autostart_parser = subparsers.add_parser("autostart", help="管理开机自启（启动文件夹）")
     autostart_parser.add_argument(
@@ -362,5 +393,7 @@ def main(
         return cmd_autostart(args)
     if args.command == "config-gui":
         return cmd_config_gui(args)
+    if args.command == "tray":
+        return cmd_tray(args)
     parser.error(f"未知命令：{args.command}")
     return 2

@@ -424,6 +424,57 @@ core **82 passed** · windows **65 passed** · linux **156 用例**（Windows �
 
 ---
 
+### W19 · Windows 桌面集成（无命令行 GUI + .NET 托盘 + 原生通知）—— ✅ 完成（2026-12-12）
+
+所有者要求：**GUI 以无命令行形式启动；关闭 GUI 后弹 Windows 原生通知提示「正在后台采集」，
+并显示托盘图标；此处可以直接调 .NET。**
+
+**做法**
+
+| 需求 | 实现 |
+|---|---|
+| 无命令行 | `config-gui --detach` → `spawn_config_gui()` 用 **pythonw.exe** 另起进程后立即返回；实测进程为 `pythonw.exe`，无 conhost |
+| 关窗通知 | `desktop.on_window_closed()` 在窗口关闭后探测采集状态，再拉起托盘；托盘脚本里 `ShowBalloonTip(6000, …)` 弹一次原生气泡 |
+| 托盘图标 | **PowerShell + `System.Windows.Forms.NotifyIcon`**（不新增 Python 依赖），常驻独立进程，隐藏窗体跑消息循环 |
+| 状态一致 | 采集在跑 → 「presence · 后台采集中」+「正在后台采集…」；没在跑 → 「采集未运行」+ 菜单多一项「启动采集」（不谎报） |
+
+托盘菜单：打开配置（pythonw）/ 查看状态（气泡显示设备、队列、鉴权）/ 启动采集（仅未运行）/ 退出托盘；
+双击图标 = 打开配置。另加 `presence_win tray` 子命令，可手动把托盘找回来。
+
+**过程中撞到的三个坑（都已修）**
+
+1. **harness 崩了一次**（`subprocess-local` 3161），当时 `desktop.py` 的补丁没落盘；
+   恢复后重新应用并逐条校验，没有半截状态进仓库。
+2. **`%LOCALAPPDATA%` 在本会话不可写**（AppData 整个目录写不进去，和之前 `%TEMP%` 一样）。
+   只拼路径不探测的话托盘会**静默失效**——现在按 `%LOCALAPPDATA%` → `%APPDATA%` →
+   **配置文件所在目录** → 临时目录逐级做真实写入探测；本机回退到配置目录后才跑通。
+3. 托盘目录原本做了进程内缓存，导致单测之间互相污染（缓存命中别的用例的临时目录）；
+   已去掉缓存（每次探测一次，代价可忽略）。
+
+**真机验证（不是 mock）**
+
+```
+python -m presence_win config-gui --detach   → 退出码 0，窗口出现（pythonw.exe，无控制台）
+发 WM_CLOSE（等价点×）                        → GUI 进程归零
+                                             → 自动出现 powershell.exe 跑 tray.ps1
+tray.ps1                                     → notify.Text = 'presence · 后台采集中'
+                                             → ShowBalloonTip(6000, 'presence', '正在后台采集…')
+```
+
+**回归**
+
+```
+clients/windows  151 → 172 passed（+21：desktop 21 例）+ ruff 全绿
+backend / core / frontend 未受影响
+```
+
+**未做**
+
+- 托盘图标用的是系统默认图标（`SystemIcons.Application`），没有做专属 .ico；
+- 「查看状态」的气泡是点击时现查（隐藏进程 + 临时文件），没有做常驻刷新；
+- `run` 内嵌的 pystray 托盘与本 .NET 托盘并存（职责不同），未来若统一需先做进程间状态通道。
+
+---
 ### W18 · Windows 客户端配置 GUI 扩展（服务器 / Token / 连接状态）—— ✅ 完成（2026-12-12）
 
 所有者要求把 Token 输入、与服务器的通信状态、IP（服务器地址）配置都集成进 GUI。

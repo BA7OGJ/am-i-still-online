@@ -120,6 +120,7 @@ clients/windows/
 │   ├── runtime.py / cli.py
 │   ├── keyboard_settings.py  # 键盘配置的纯逻辑（读写/校验，无 tkinter）
 │   ├── client_settings.py    # 服务器地址/设备 ID/Token/连通性探测（纯逻辑，无 tkinter）
+│   ├── desktop.py            # 无控制台启动 / .NET 托盘 / 原生通知（纯逻辑 + 注入点）
 │   ├── gui.py                # 客户端配置窗口（tkinter；导入时不建窗）
 │   ├── credentials.py / tray.py / autostart.py
 ├── launcher.py            # PyInstaller 预留入口（本轮未打包；源码入口是包内相对导入，不能直接当脚本）
@@ -169,3 +170,17 @@ clients/windows/
 逻辑抽到 `client_settings.py`（不依赖 tkinter，可单测），`gui.py` 只负责画窗户。
 **踩坑记录**：单元测试曾把假 Token 写进本机真实凭据库，覆盖了正在用的设备 Token；
 现在测试统一注入假凭据库（`monkeypatch`），并在用例注释里写明原因。 |
+
+| v0.9 | 2026-12-12 | 桌面集成（所有者要求「GUI 无命令行启动；关窗后弹原生通知 + 托盘图标；可直接调 .NET」）：
+① `config-gui --detach` 用 **pythonw** 起窗口，命令行不留黑框；
+② 关窗后由 `desktop.on_window_closed()` 探测采集是否有在跑，再拉起
+   **PowerShell + System.Windows.Forms.NotifyIcon** 托盘（不新增 Python 依赖）并弹一次原生气泡：
+   在采集 →「正在后台采集…」；没在跑 →「采集没有运行」，菜单里多出「启动采集」；
+③ 托盘菜单：打开配置（pythonw）/ 查看状态（气泡显示设备、队列、鉴权）/ 启动采集（仅未运行时）/ 退出托盘，
+   双击图标等同「打开配置」；
+④ 新增 `presence_win tray` 子命令，可手动把托盘找回来。
+**实现约定**：托盘脚本文本由 `build_tray_script()` 纯函数生成（可断言、可人工排查），
+落盘位置按 `%LOCALAPPDATA%` → `%APPDATA%` → **配置文件所在目录** → 临时目录逐级做**写入探测**，
+因为受限会话里 `%LOCALAPPDATA%` 可能不可写（本机实测：AppData 整个不可写，回退到配置目录后才生效）。
+`run` 内嵌的 pystray 托盘（暂停/立即上报）保持不变，两者职责不同：能改运行时状态的是 pystray，
+负责「关窗后常驻 + 打开配置」的是 .NET 托盘。 |

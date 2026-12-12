@@ -78,7 +78,16 @@ def cmd_test() -> int:
         fe = ROOT / "frontend"
         if _run([node, "node_modules/typescript/bin/tsc", "--noEmit"], fe, _node_env()) != 0:
             failures.append("frontend/tsc")
-        if _run([node, "node_modules/vitest/vitest.mjs", "run"], fe, _node_env()) != 0:
+        # 限并发：19 个 jsdom 用例文件默认并行会把 16 GB 机器压到 OOM（本机踩到过
+        # 「AlignedAlloc Allocation failed」）。两个 worker 慢 1–2 秒，但不再随机器状态崩。
+        if (
+            _run(
+                [node, "node_modules/vitest/vitest.mjs", "run", "--maxWorkers=2"],
+                fe,
+                _node_env(),
+            )
+            != 0
+        ):
             failures.append("frontend/vitest")
     else:
         print("跳过 frontend：PATH 里没有 node")

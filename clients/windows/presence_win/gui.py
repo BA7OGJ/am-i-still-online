@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from . import desktop
 from .client_settings import (
     DEFAULT_BASE_URL,
     ClientDraft,
@@ -294,7 +295,24 @@ def _run_window(path: Path) -> int:
     finally:
         with contextlib.suppress(tkinter.TclError):
             root.destroy()
+
+    # 关窗 ≠ 停止采集：弹一次原生通知 + 常驻托盘图标（.NET NotifyIcon）。
+    if not desktop.on_window_closed(path):
+        _safe_write(
+            "托盘启动失败（PowerShell 不可用？）；"
+            "采集是否在跑请用 presence_win status 查看。\n"
+        )
     return 0
+
+
+def _safe_write(text: str) -> None:
+    """pythonw 下 sys.stdout/stderr 可能是 None，写日志时不能崩。"""
+    stream = sys.stderr or sys.stdout
+    if stream is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        stream.write(text)
+        stream.flush()
 
 
 def main(config_path: str | Path | None = None, *, app: Any = None) -> int:
@@ -309,18 +327,12 @@ def main(config_path: str | Path | None = None, *, app: Any = None) -> int:
     try:
         import tkinter
     except ImportError:
-        print(
-            "当前环境缺少 tkinter，无法打开图形界面；请安装带 Tk 的 Python 后重试。",
-            file=sys.stderr,
-        )
+        _safe_write("当前环境缺少 tkinter，无法打开图形界面；请安装带 Tk 的 Python 后重试。\n")
         return 2
     try:
         return _run_window(path)
     except tkinter.TclError as error:
-        print(
-            f"无法打开图形界面（{error}）；请在 Windows 桌面会话中重试。",
-            file=sys.stderr,
-        )
+        _safe_write(f"无法打开图形界面（{error}）；请在 Windows 桌面会话中重试。\n")
         return 2
 
 
