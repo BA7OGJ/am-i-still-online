@@ -1,0 +1,31 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# ---- 测试与工具缓存 ----
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pytest-tmp/
+pytest-cache-files-*
+
+# ---- 运行产物（绝不入库）----
+# 上报队列（sqlite）
+*.db
+*.db-wal
+*.db-shm
+# 本地配置与凭据：config.yaml 可能被 init 生成，token 是明文凭据
+config.yaml
+token
+env
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+.DS_Store
+*.swp
