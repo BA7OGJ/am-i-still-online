@@ -675,3 +675,32 @@ backend **173** / core **110** / windows **106**，`ruff` 全绿；`origin/main:
 2. 决策变化写进 §2 / §4，不要只留在对话里；
 3. 推送走 `presence-push`，提交前确认 `git diff --cached -- linux/` 为空；
 4. `linux/` 是另一条开发线，任何情况下不覆盖。
+
+---
+
+## 10. 界面三项设置 + 客户端接入统一化（2026-12-12，第五轮）
+
+### 界面在线编辑 / 刷新速度 / 数据去抖
+
+- 服务端新增设置组 `public_page`（`poll_seconds` 3–300、`debounce_enabled`、`debounce_seconds` 0–120、
+  `debounce_threshold_percent` 0–50），越界 422；公开载荷新增 `page` 块，**隐私模式下同样下发**
+  （否则页面无法轮询发现"已退出隐私模式"）。
+- 管理台新增「界面」页：`profile` / `theme` / `public_options` / `public_page` 四组在线编辑，
+  右侧配色与文案预览；提交按服务端的"整组替换"语义带上全字段，数值越界自动夹紧、非数字不提交。
+- 公开页：轮询间隔改为读 `page.poll_seconds`（前端再夹 3–300 秒）；新增 `lib/debounce.ts`
+  做展示去抖——阈值内的小抖动直接忽略，超过阈值也要稳定够 `debounce_seconds` 才上屏，
+  非数值字段要求连续两次一致，字段消失立即跟随。
+
+### 客户端接入统一化与 Android 预留（子代理产出，本轮补齐）
+
+- `docs/clients/README.md`：**所有设备接入口的唯一权威契约**（鉴权头、`seq` 幂等、四端点、
+  字段 registry、`null` 语义、错误码与退避）。
+- `docs/clients/android.md` + `clients/android/README.md`：Android 接入预留（平台/类型取值、
+  必报与可选字段子集、离线队列要求、隐私红线、验收清单），不建工程。
+- `docs/api/README.md`：API 文档入口与实现状态矩阵；`docs/00` 索引补齐新目录。
+- `backend/tests/test_client_contract.py`：三端（Windows/Linux/Android）典型载荷契约测试——
+  同一套头与 `seq`、所有上报键都在 registry 中、`null` 落成 `unavailable`、缺任一头 401。
+
+**回归**：backend **183 passed** · frontend **73 passed**（tsc + build 通过）· core **110 passed** ·
+linux **156 passed**；四套 ruff 全绿。
+

@@ -203,6 +203,17 @@ def _validate_setting(key: str, value: Any) -> dict[str, Any]:
         else:
             raise unprocessable(f"设置项 {field} 不支持")
 
+    if key == "public_page":
+        poll = cleaned.get("poll_seconds")
+        if poll is not None and not 3 <= poll <= 300:
+            raise unprocessable("public_page.poll_seconds 必须在 3–300 秒之间")
+        hold = cleaned.get("debounce_seconds")
+        if hold is not None and not 0 <= hold <= 120:
+            raise unprocessable("public_page.debounce_seconds 必须在 0–120 秒之间")
+        threshold = cleaned.get("debounce_threshold_percent")
+        if threshold is not None and not 0 <= threshold <= 50:
+            raise unprocessable("public_page.debounce_threshold_percent 必须在 0–50 之间")
+
     if key == "theme":
         accent = cleaned.get("accent")
         if accent is not None and not _HEX_COLOR.match(accent):

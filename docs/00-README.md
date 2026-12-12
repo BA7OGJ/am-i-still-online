@@ -25,6 +25,15 @@
 | 15 | [15-deployment.md](15-deployment.md) | Docker Compose、OpenResty、Cloudflare Tunnel | 5 | 草案 |
 | 16 | [16-operations.md](16-operations.md) | 安装、升级、卸载、备份、故障排查 | 5 | 草案 |
 | 17 | [17-testing.md](17-testing.md) | 测试矩阵与验收标准 | 5 | 草案 |
+| 18 | [18-linux-client-development.md](18-linux-client-development.md) | Linux 实机开发与调试指南 | 3 | 已过期（范围已收缩，见 `linux/HANDOFF.md`） |
+
+### 实现状态与接入契约（2026-12-12 起）
+
+| 文档 | 内容 | 状态 |
+|---|---|---|
+| [api/README.md](api/README.md) | **API 文档入口**：端点清单 + 实现状态矩阵 + 阅读顺序（规格仍以 `05` 为准） | 现行 |
+| [clients/README.md](clients/README.md) | **客户端接入契约（唯一权威）**：鉴权头、`seq` 幂等、四端点、字段 registry、`null` 语义、错误码与退避 | 现行 |
+| [clients/android.md](clients/android.md) | Android 接入预留：平台标识、字段子集、队列要求、隐私红线、验收清单 | 预留（未实现） |
 
 ## 项目一句话定位
 

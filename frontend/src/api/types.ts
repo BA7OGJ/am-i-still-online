@@ -81,12 +81,21 @@ export interface PublicTheme {
   card_opacity?: number;
 }
 
+/** 公开页的刷新/去抖配置（服务端 `public_page` 设置组；隐私模式下也会下发）。 */
+export interface PageSettings {
+  poll_seconds?: number;
+  debounce_enabled?: boolean;
+  debounce_seconds?: number;
+  debounce_threshold_percent?: number;
+}
+
 export interface PublicPresence {
   profile: Profile;
   presence: PresenceInfo;
   devices: PublicDevice[];
   timeline: TimelineEvent[] | null;
   theme?: PublicTheme;
+  page?: PageSettings;
   updated_at: number;
   privacy_mode?: false;
 }
@@ -97,6 +106,7 @@ export interface PrivacyPayload {
   devices: PublicDevice[];
   timeline: null;
   theme?: PublicTheme;
+  page?: PageSettings;
   updated_at: number;
 }
 

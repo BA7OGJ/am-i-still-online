@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import Device, DeviceField
+from app.presence.service import ensure_state_row
 from tests.conftest import (
     ADMIN_HEADERS,
     DeviceAuth,
@@ -45,6 +46,7 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
 
     payload = public_payload(client)
     assert set(payload) == {
+        "page",
         "profile",
         "presence",
         "devices",
@@ -59,6 +61,14 @@ def test_presence_structure(client: TestClient, device: DeviceAuth) -> None:
     assert payload["presence"]["manual"] is None
     assert payload["timeline"] is None
     assert payload["updated_at"] > 0
+
+    # 刷新/去抖默认值：15 秒轮询、8 秒去抖、3% 阈值。
+    assert payload["page"] == {
+        "poll_seconds": 15,
+        "debounce_enabled": True,
+        "debounce_seconds": 8,
+        "debounce_threshold_percent": 3,
+    }
 
     card = payload["devices"][0]
     assert card["id"] == device.id
@@ -116,6 +126,14 @@ def test_offline_device_has_no_state_details(
     db.commit()
 
     payload = public_payload(client)
+    # 刷新/去抖默认值：15 秒轮询、8 秒去抖、3% 阈值。
+    assert payload["page"] == {
+        "poll_seconds": 15,
+        "debounce_enabled": True,
+        "debounce_seconds": 8,
+        "debounce_threshold_percent": 3,
+    }
+
     card = payload["devices"][0]
     assert card["online"] is False
     assert card["state"] == "offline"
@@ -180,3 +198,54 @@ def test_error_shape_contains_request_id(client: TestClient, device: DeviceAuth)
     assert response.headers["X-Request-Id"] == error["request_id"]
     # 校验错误不得回显请求值。
     assert "input" not in error
+
+def test_page_settings_are_editable(client: TestClient, device: DeviceAuth) -> None:
+    """管理台改刷新速度/去抖后，公开载荷里要立刻反映出来。"""
+    headers = ADMIN_HEADERS
+    response = client.put(
+        "/api/v1/admin/settings/public_page",
+        json={
+            "value": {
+                "poll_seconds": 60,
+                "debounce_enabled": False,
+                "debounce_seconds": 0,
+                "debounce_threshold_percent": 10,
+            }
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    page = client.get("/api/v1/public/presence").json()["page"]
+    assert page == {
+        "poll_seconds": 60,
+        "debounce_enabled": False,
+        "debounce_seconds": 0,
+        "debounce_threshold_percent": 10,
+    }
+
+
+def test_page_settings_out_of_range_rejected(client: TestClient) -> None:
+    for value, message in (
+        ({"poll_seconds": 1}, "poll_seconds"),
+        ({"poll_seconds": 9999}, "poll_seconds"),
+        ({"debounce_seconds": 999}, "debounce_seconds"),
+        ({"debounce_threshold_percent": 90}, "debounce_threshold_percent"),
+    ):
+        response = client.put(
+            "/api/v1/admin/settings/public_page", json={"value": value}, headers=ADMIN_HEADERS
+        )
+        assert response.status_code == 422, value
+        assert message in response.json()["error"]["message"]
+
+
+def test_privacy_payload_keeps_page_beat(client: TestClient, db: Session) -> None:
+    """隐私模式下也要带刷新节拍，否则页面无法轮询发现"已退出隐私模式"。"""
+    state = ensure_state_row(db, int(time.time()))
+    state.privacy_mode = True
+    db.commit()
+
+    payload = client.get("/api/v1/public/presence").json()
+    assert payload["privacy_mode"] is True
+    assert payload["devices"] == []
+    assert payload["page"]["poll_seconds"] == 15

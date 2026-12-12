@@ -334,6 +334,52 @@ code {
   color: var(--text-faint);
 }
 
+/* 界面在线编辑：左表单右预览，小屏堆叠 */
+.adm-interface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 20px;
+  align-items: start;
+}
+.adm-preview {
+  position: sticky;
+  top: 20px;
+}
+.adm-preview-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 14px);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.adm-preview-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  color: #0b0d12;
+}
+.adm-preview-pill {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-dim);
+}
+@media (max-width: 720px) {
+  .adm-interface {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-preview {
+    position: static;
+  }
+}
+
 /* 键值管理表格：小屏下横向滚动，不做卡片化，避免误触下拉框 */
 .adm-table {
   width: 100%;

@@ -171,6 +171,25 @@ def build_public_device(
     return payload
 
 
+def _number(value: Any, default: float, *, lo: float, hi: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    return max(lo, min(hi, float(value)))
+
+
+def public_page_settings(page: Mapping[str, Any] | None) -> dict[str, Any]:
+    """公开页的刷新/去抖配置。只放展示节拍，不含任何隐私内容。"""
+    raw = page or {}
+    return {
+        "poll_seconds": int(_number(raw.get("poll_seconds"), 15, lo=3, hi=300)),
+        "debounce_enabled": bool(raw.get("debounce_enabled", True)),
+        "debounce_seconds": int(_number(raw.get("debounce_seconds"), 8, lo=0, hi=120)),
+        "debounce_threshold_percent": int(
+            _number(raw.get("debounce_threshold_percent"), 3, lo=0, hi=50)
+        ),
+    }
+
+
 def build_public_payload(
     snapshot: PresenceSnapshot,
     *,
@@ -180,9 +199,10 @@ def build_public_payload(
     now: int,
     thresholds: Mapping[str, int],
     theme: Mapping[str, Any] | None = None,
+    page: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if snapshot.privacy_mode:
-        return build_privacy_payload(snapshot, labels, now, theme)
+        return build_privacy_payload(snapshot, labels, now, theme, page)
 
     devices = [
         build_public_device(
@@ -201,6 +221,7 @@ def build_public_payload(
         # 手动状态的文案优先展示；颜色沿用映射后的级别。
         level_label = str(snapshot.manual.get("label") or level_label)
     payload: dict[str, Any] = {
+        "page": public_page_settings(page),
         "profile": {
             "nickname": profile.get("nickname"),
             "avatar_url": profile.get("avatar_url"),
@@ -229,11 +250,14 @@ def build_privacy_payload(
     labels: Mapping[str, str],
     now: int,
     theme: Mapping[str, Any] | None = None,
+    page: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """隐私模式：不返回任何设备数据，也不返回个人资料（主题属于展示配置，保留）。"""
+    """隐私模式：不返回任何设备数据，也不返回个人资料（主题与刷新节拍属于展示配置，保留）。"""
     return {
         "privacy_mode": True,
         "theme": public_theme(theme or {}),
+        # 隐私模式下也要保留刷新节拍，否则页面不会继续轮询去发现"已退出隐私模式"。
+        "page": public_page_settings(page),
         "presence": {
             "label": _safe_label(labels, "presence.private", "隐私模式：暂不展示详细状态"),
             "level": "private",

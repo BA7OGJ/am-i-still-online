@@ -136,6 +136,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "show_keyboard_level": True,
     },
     "heartbeat": {"seconds": 30},
+    # 公开页的刷新速度与数据去抖：管理台「界面」页在线可改，公开页据此轮询与平滑展示。
+    "public_page": {
+        # 轮询间隔（秒）。太小会打服务端限流，太大状态不跟手。
+        "poll_seconds": 15,
+        # 去抖动：数值必须稳定够久才上屏，避免 99%→98%→99% 这种来回跳。
+        "debounce_enabled": True,
+        "debounce_seconds": 8,
+        # 变化小于该百分比时视为抖动，直接忽略（0 表示只要变化就上屏）。
+        "debounce_threshold_percent": 3,
+    },
 }
 
 

@@ -7,6 +7,9 @@ import type { PublicPayload } from "../api/types";
 import { isPrivacyPayload } from "../api/types";
 
 export const POLL_INTERVAL_MS = 15_000;
+/** 服务端可下发 3–300 秒；前端再夹一次，避免配置写坏把浏览器打爆。 */
+export const MIN_POLL_MS = 3_000;
+export const MAX_POLL_MS = 300_000;
 
 /** 只存主题偏好，不存任何设备数据；隐私模式触发时清空。 */
 const CACHE_PREFIX = "presence:";
@@ -33,6 +36,11 @@ export interface PresenceState {
   error: string | null;
   lastSuccessAt: number | null;
   refresh: () => void;
+}
+
+export function clampPollMs(seconds: number | undefined): number {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return POLL_INTERVAL_MS;
+  return Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, Math.round(seconds * 1000)));
 }
 
 export function usePresence(pollIntervalMs: number = POLL_INTERVAL_MS): PresenceState {

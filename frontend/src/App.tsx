@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { isPrivacyPayload } from "./api/types";
 import { DeviceCard } from "./components/DeviceCard";
@@ -7,7 +7,8 @@ import { PrivacyNotice } from "./components/PrivacyNotice";
 import { StatusBanner } from "./components/StatusBanner";
 import { ThemePanel } from "./components/ThemePanel";
 import { Timeline } from "./components/Timeline";
-import { usePresence } from "./hooks/usePresence";
+import { DisplayDebouncer, debounceConfig } from "./lib/debounce";
+import { POLL_INTERVAL_MS, clampPollMs, usePresence } from "./hooks/usePresence";
 import { applyPreset, applyTheme, presetById } from "./lib/theme";
 
 const THEME_OVERRIDE_KEY = "presence:theme-preset";
@@ -33,9 +34,29 @@ function writeThemeOverride(value: string | null): void {
 }
 
 export function App() {
-  const { payload, error, lastSuccessAt, refresh } = usePresence();
+  // 刷新速度由服务端设置驱动：首屏用默认值，拿到 payload 后按 page.poll_seconds 调整。
+  const [pollMs, setPollMs] = useState<number>(POLL_INTERVAL_MS);
+  const { payload, error, lastSuccessAt, refresh } = usePresence(pollMs);
   const [override, setOverride] = useState<string | null>(() => readThemeOverride());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const debouncerRef = useRef<DisplayDebouncer | null>(null);
+
+  useEffect(() => {
+    const next = clampPollMs(payload?.page?.poll_seconds);
+    setPollMs((current) => (current === next ? current : next));
+  }, [payload]);
+
+  // 展示去抖：数值要稳定够久或变化够大才上屏（服务端下发节拍参数）。
+  const shown = useMemo(() => {
+    if (payload === null) return null;
+    const config = debounceConfig(payload.page);
+    if (debouncerRef.current === null) {
+      debouncerRef.current = new DisplayDebouncer(config);
+    } else {
+      debouncerRef.current.setConfig(config);
+    }
+    return debouncerRef.current.apply(payload, nowMs);
+  }, [payload, nowMs]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -47,19 +68,19 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    applyTheme(payload?.theme);
+    applyTheme(shown?.theme ?? payload?.theme);
     const preset = presetById(override);
     if (preset !== null) {
       applyPreset(preset);
     }
-  }, [payload, override]);
+  }, [payload, shown, override]);
 
   const chooseTheme = useCallback((presetId: string | null) => {
     setOverride(presetId);
     writeThemeOverride(presetId);
   }, []);
 
-  if (payload === null) {
+  if (shown === null) {
     return (
       <main class="standalone">
         <section class="card">
@@ -81,10 +102,10 @@ export function App() {
     );
   }
 
-  if (isPrivacyPayload(payload)) {
+  if (isPrivacyPayload(shown)) {
     return (
       <>
-        <PrivacyNotice label={payload.presence.label} onRefresh={refresh} />
+        <PrivacyNotice label={shown.presence.label} onRefresh={refresh} />
         <ThemePanel value={override} onChange={chooseTheme} />
       </>
     );
@@ -93,9 +114,9 @@ export function App() {
   return (
     <main class="container">
       <Hero
-        profile={payload.profile}
-        presence={payload.presence}
-        updatedAt={payload.updated_at}
+        profile={shown.profile}
+        presence={shown.presence}
+        updatedAt={shown.updated_at}
         nowMs={nowMs}
       />
       <StatusBanner error={error} lastSuccessAt={lastSuccessAt} nowMs={nowMs} />
@@ -103,24 +124,24 @@ export function App() {
       <div class="section-title">
         <h2>设备</h2>
       </div>
-      {payload.devices.length === 0 ? (
+      {shown.devices.length === 0 ? (
         <section class="card">
           <p style={{ color: "var(--text-dim)", fontSize: "14px" }}>当前没有可展示的设备。</p>
         </section>
       ) : (
         <section class="grid">
-          {payload.devices.map((device) => (
+          {shown.devices.map((device) => (
             <DeviceCard key={device.id} device={device} />
           ))}
         </section>
       )}
 
-      <Timeline events={payload.timeline} />
+      <Timeline events={shown.timeline} />
 
       <footer>
         数据由设备主动上报 · 粗粒度推断，不代表一定能看到消息
         <br />
-        不采集输入内容、窗口标题、位置或 Wi-Fi 名称
+        不采集输入内容、位置或 Wi-Fi 名称；窗口标题须经本地清洗后才可能展示
       </footer>
 
       <ThemePanel value={override} onChange={chooseTheme} />
