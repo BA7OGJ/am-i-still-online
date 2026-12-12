@@ -20,6 +20,12 @@
 
 ---
 
+## 1.1 采集范围（2026-12-12 第七轮更新）
+
+`uptime_seconds` / `battery_percent` / `charging` / `power_mode` / `online` /
+`last_user_input_at`（私有）。最后一项是服务端状态判定的唯一活动依据：不采它，
+设备状态恒为 `unknown`（公开页显示「无法判断」）。
+
 ## 2. 已完成（磁盘上已经是这个状态）
 
 ### 2.1 core（增量）

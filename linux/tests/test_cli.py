@@ -140,7 +140,13 @@ def test_init_manual_writes_config_and_token(
     config = ClientConfig.load(config_path)
     assert config.server.device_id == "dev1"
     assert config.server.base_url == "https://example.com/api/v1"
-    assert set(config.enabled_modules()) == {"uptime", "battery", "mode", "online"}
+    assert set(config.enabled_modules()) == {
+        "uptime",
+        "battery",
+        "mode",
+        "online",
+        "last_input",
+    }
     assert TOKEN not in config_path.read_text(encoding="utf-8")
 
 
@@ -348,10 +354,10 @@ def _walk_keys(node: Any) -> list[str]:
     return keys
 
 
-def test_build_config_mapping_only_enables_four_modules() -> None:
+def test_build_config_mapping_enables_expected_modules() -> None:
     raw = cli.build_config_mapping(base_url="https://x/api/v1", device_id="dev1")
     enabled = [key for key, value in raw["modules"].items() if value]
-    assert set(enabled) == {"uptime", "battery", "mode", "online"}
+    assert set(enabled) == {"uptime", "battery", "mode", "online", "last_input"}
     assert "app_map" not in raw
     assert "hidden_apps" not in raw
     assert not any("token" in key.lower() for key in _walk_keys(raw))

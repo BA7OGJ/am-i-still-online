@@ -50,12 +50,14 @@ def default_queue_path() -> str:
     return DEFAULT_QUEUE_PATH
 
 
-#: 生成配置时的模块开关：只开这四项。
+#: 生成配置时的模块开关：四项状态 + 最近输入时间。
 EXAMPLE_MODULES: dict[str, bool] = {
     "uptime": True,
     "battery": True,
     "mode": True,
     "online": True,
+    # 服务端靠它判定"正在使用/最近使用"；缺了它设备状态恒为 unknown。
+    "last_input": True,
     "keyboard": False,
 }
 

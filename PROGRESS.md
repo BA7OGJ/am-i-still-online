@@ -774,3 +774,26 @@ linux **156 passed**；四套 ruff 全绿。
 
 **回归**：core **125 passed** · linux **158 passed** · backend 188 · frontend 73；ruff/tsc 全绿。
 
+---
+
+## 12. Linux 端补活动信号（2026-12-12，第七轮）
+
+**问题**：只上报四项状态的设备，服务端 `device_state()` 找不到任何 `core_keys`
+（`screen_locked` / `screen_on` / `last_user_input_at` / `keyboard_last_1m` / `foreground`），
+状态恒为 `unknown`——远端接入后公开页一直显示「无法判断」。
+
+**改动**：
+- 新增 `linux/presence_linux/collectors/activity.py`（`last_user_input_at`，module `last_input`）：
+  Wayland 走 `gdbus call` 调 `org.gnome.Mutter.IdleMonitor.GetIdletime`，X11 走
+  `XScreenSaverQueryInfo`（python-xlib 懒加载）；两条通道都注入可测，拿不到就 `unavailable`；
+  输出 `now - idle` 并 clamp 到 `[0, now]`。
+- `runtime.build_client` 现在把**同一个时钟**传给采集器：否则活动时间戳会被
+  `collect_fields` 的 `min(payload, observed_at)` 夹到节拍时间，出现"最近输入=现在"的假象。
+- `config.example.yaml` / `init` 生成的配置默认开启 `last_input`。
+- 测试：linux +28（`test_activity.py` 27 例 + runtime 装配用例），共 **188 passed**。
+
+**实机验证**：
+- 本机：`last_user_input_at` 距现在 0 秒（Wayland 通道）；
+- 远端 `10.2.3.27:8081` 与本机 dev 实例：状态均从「无法判断」变为
+  **「正在使用」/ `likely_active`**；`last_user_input_at` 属 `private`，不在公开页展示。
+

@@ -12,8 +12,8 @@ from presence_client_core.config import ClientConfig, ConfigError
 
 EXAMPLE_PATH = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
-#: 收缩后唯一允许开启的四个模块。
-ACTIVE_MODULES = {"uptime", "battery", "mode", "online"}
+#: 收缩后允许开启的模块：四项状态 + 最近输入时间（服务端判活动状态需要它）。
+ACTIVE_MODULES = {"uptime", "battery", "mode", "online", "last_input"}
 
 
 def _walk_keys(node: Any) -> list[str]:
@@ -37,12 +37,11 @@ def test_example_config_loads() -> None:
     assert config.collect_interval_seconds == 15
 
 
-def test_example_config_enables_only_four_modules() -> None:
+def test_example_config_enables_expected_modules() -> None:
     config = ClientConfig.load(EXAMPLE_PATH)
     assert set(config.enabled_modules()) == ACTIVE_MODULES
     for key in ("cpu", "memory", "disk", "gpu", "foreground", "screen_lock", "network"):
         assert config.modules[key] is False, key
-    assert config.modules["last_input"] is False
     assert config.modules["keyboard"] is False
 
 

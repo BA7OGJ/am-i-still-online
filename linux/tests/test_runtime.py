@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from conftest import (
+    NOW,
     FakeClock,
     RecordingRunner,
     RecordingTransport,
@@ -19,6 +20,7 @@ from conftest import (
 
 from presence_linux import runtime
 from presence_linux.collectors import (
+    ActivityCollector,
     BatteryChargingCollector,
     BatteryPercentCollector,
     OnlineCollector,
@@ -39,13 +41,23 @@ def _fake_collectors(tmp_path: Path) -> dict[str, Path | Any]:
         {"lo": {"operstate": "unknown"}, "wlan0": {"operstate": "up"}},
     )
     profile = tmp_path / "platform_profile"
-    return {"proc_root": proc, "power_supply": power, "sysfs_net": net, "platform_profile": profile}
+    return {
+        "proc_root": proc,
+        "power_supply": power,
+        "sysfs_net": net,
+        "platform_profile": profile,
+        # 活动采集器也要注入，否则测试会真的去调本机 gdbus / X server。
+        "activity_runner": RecordingRunner("(uint64 2000,)"),
+        "environ": {"XDG_SESSION_TYPE": "wayland"},
+    }
 
 
 # --------------------------------------------------------------------- 装配
-def test_build_collectors_assembles_five_collectors(tmp_path: Path) -> None:
+def test_build_collectors_assembles_six_collectors(tmp_path: Path) -> None:
     config = make_config(tmp_path)
-    collectors = runtime.build_collectors(config, **_fake_collectors(tmp_path))
+    collectors = runtime.build_collectors(
+        config, clock=FakeClock(), **_fake_collectors(tmp_path)
+    )
 
     assert [type(item) for item in collectors] == [
         UptimeCollector,
@@ -53,6 +65,7 @@ def test_build_collectors_assembles_five_collectors(tmp_path: Path) -> None:
         BatteryChargingCollector,
         PowerModeCollector,
         OnlineCollector,
+        ActivityCollector,
     ]
     assert {item.key for item in collectors} == {
         "uptime_seconds",
@@ -60,18 +73,43 @@ def test_build_collectors_assembles_five_collectors(tmp_path: Path) -> None:
         "charging",
         "power_mode",
         "online",
+        "last_user_input_at",
     }
 
 
 @pytest.mark.parametrize(
     ("modules", "expected"),
     [
-        ({"battery": False, "mode": False, "online": False}, ["uptime_seconds"]),
-        ({"uptime": False, "mode": False, "online": False},
-         ["battery_percent", "charging"]),
-        ({"uptime": False, "battery": False, "online": False}, ["power_mode"]),
-        ({"uptime": False, "battery": False, "mode": False}, ["online"]),
-        ({"uptime": False, "battery": False, "mode": False, "online": False}, []),
+        (
+            {"battery": False, "mode": False, "online": False, "last_input": False},
+            ["uptime_seconds"],
+        ),
+        (
+            {"uptime": False, "mode": False, "online": False, "last_input": False},
+            ["battery_percent", "charging"],
+        ),
+        (
+            {"uptime": False, "battery": False, "online": False, "last_input": False},
+            ["power_mode"],
+        ),
+        (
+            {"uptime": False, "battery": False, "mode": False, "last_input": False},
+            ["online"],
+        ),
+        (
+            {"uptime": False, "battery": False, "mode": False, "online": False},
+            ["last_user_input_at"],
+        ),
+        (
+            {
+                "uptime": False,
+                "battery": False,
+                "mode": False,
+                "online": False,
+                "last_input": False,
+            },
+            [],
+        ),
     ],
 )
 def test_build_collectors_respects_switches(
@@ -86,7 +124,7 @@ def test_build_collectors_injects_all_seams(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     options = _fake_collectors(tmp_path)
     options["power_mode_runner"] = RecordingRunner("performance\n")
-    collectors = runtime.build_collectors(config, **options)
+    collectors = runtime.build_collectors(config, clock=FakeClock(), **options)
     values = {item.key: item.collect().value for item in collectors}
 
     assert values == {
@@ -95,6 +133,8 @@ def test_build_collectors_injects_all_seams(tmp_path: Path) -> None:
         "charging": True,
         "power_mode": "performance",
         "online": True,
+        # idle 2000ms → now - 2 秒
+        "last_user_input_at": NOW - 2,
     }
 
 
@@ -124,6 +164,7 @@ def test_run_once_reports_four_states_and_never_leaks_token(tmp_path: Path) -> N
     assert payload["charging"] is True
     assert payload["power_mode"] == "balanced"
     assert payload["online"] is True
+    assert payload["last_user_input_at"] == NOW - 2
     assert TOKEN not in json.dumps(transport.sent, ensure_ascii=False)
 
 

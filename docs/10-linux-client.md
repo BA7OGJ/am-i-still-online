@@ -1,5 +1,11 @@
 # 10 — Linux 客户端
 
+> ⚠️ **本文档的范围已收缩（2026-12-12）**：Linux 客户端现只采 `uptime` / `battery` /
+> `power mode` / `online` / `last_user_input_at` 五项，前台识别、锁屏、网络类型等
+> 采集器已移除。当前实现与验收状态以 [`linux/HANDOFF.md`](../linux/HANDOFF.md) 为准；
+> 本文保留作设计背景（第 4 节的前台适配器方案未实现）。
+
+
 > **状态：⏸ 暂缓（预留）**
 >
 > 所有者于 2026-12-11 决定**暂停 Linux 客户端开发**，本轮先交付 Windows 客户端。

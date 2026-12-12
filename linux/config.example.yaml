@@ -22,14 +22,16 @@ heartbeat_seconds: 30
 collect_interval_seconds: 15
 log_level: info
 
-# 采集开关（范围收缩后只留四项状态）。
-# 其余键（cpu/memory/disk/gpu/foreground/screen_lock/network/last_input）
+# 采集开关（范围收缩后只留四项状态 + 最近输入时间）。
+# 其余键（cpu/memory/disk/gpu/foreground/screen_lock/network）
 # 由 core 保留以兼容 Windows 客户端，Linux 端没有对应采集器，开了也不会有字段。
 modules:
   uptime: true        # uptime_seconds   ← /proc/uptime
   battery: true       # battery_percent / charging ← /sys/class/power_supply
   mode: true          # power_mode       ← powerprofilesctl（回退 platform_profile）
   online: true        # online           ← /sys/class/net（是否有非回环网卡 up）
+  last_input: true    # last_user_input_at ← Wayland Mutter IdleMonitor / X11 XScreenSaver
+  #                    服务端用它判定「正在使用/最近使用」；不开的话设备状态只能判成未知
   cpu: false
   memory: false
   disk: false
@@ -37,7 +39,6 @@ modules:
   foreground: false
   screen_lock: false
   network: false
-  last_input: false
   keyboard: false
 
 queue:

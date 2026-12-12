@@ -23,6 +23,7 @@ DEFAULT_MODULES: dict[str, bool] = {
     "battery": True,
     "mode": True,
     "online": True,
+    "last_input": True,
     "keyboard": False,
 }
 

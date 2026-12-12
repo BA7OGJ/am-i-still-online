@@ -131,6 +131,10 @@ cd linux && pytest && ruff check .
 | `battery_percent` / `charging` | `/sys/class/power_supply` | `null` |
 | `power_mode` | `powerprofilesctl`，回退 ACPI `platform_profile` | `null` |
 | `online` | `/sys/class/net` 是否有非回环网卡 `operstate=up` | `null` |
+| `last_user_input_at`（私有） | Wayland `Mutter.IdleMonitor` / X11 `XScreenSaver` | `null` |
+
+`last_user_input_at` 是服务端判定「正在使用 / 最近使用」的唯一依据：不采它，设备状态只能
+判成「无法判断」。它是 `private` 字段（落库、不对外展示）。
 
 另有两类**信号**处理（不改动服务端协议）：
 

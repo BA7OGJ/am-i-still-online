@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ from presence_client_core.models import Collector
 from presence_client_core.uploader import Clock, HttpTransport, Uploader
 
 from .collectors import (
+    ActivityCollector,
     BatteryChargingCollector,
     BatteryPercentCollector,
     OnlineCollector,
@@ -46,6 +47,10 @@ def build_collectors(
     platform_profile: str | Path = DEFAULT_PLATFORM_PROFILE,
     power_mode_runner: Any | None = None,
     battery_reader: Any | None = None,
+    activity_runner: Any | None = None,
+    activity_x11_factory: Any | None = None,
+    environ: Mapping[str, str] | None = None,
+    clock: Clock | None = None,
 ) -> list[Collector]:
     """按配置装配采集器；路径与子进程实现全部可注入。"""
     collectors: list[Collector] = []
@@ -69,6 +74,15 @@ def build_collectors(
         )
     if modules.get("online"):
         collectors.append(OnlineCollector(sysfs_root=sysfs_net))
+    if modules.get("last_input"):
+        collectors.append(
+            ActivityCollector(
+                environ=environ,
+                runner=activity_runner,
+                clock=clock,
+                x11_idle_factory=activity_x11_factory,
+            )
+        )
     return collectors
 
 
@@ -88,11 +102,13 @@ def build_client(
 ) -> PresenceClient:
     """组装 `PresenceClient`；`transport` 注入后可模拟断网/恢复。"""
     resolved_clock = clock if clock is not None else Clock()
-    resolved_collectors = (
-        list(collectors)
-        if collectors is not None
-        else build_collectors(config, **collector_options)
-    )
+    if collectors is not None:
+        resolved_collectors = list(collectors)
+    else:
+        # 采集器与客户端共用同一个时钟：否则活动时间戳会被 collect_fields 的
+        # `min(payload, observed_at)` 夹到节拍时间上，出现"最近输入=现在"的假象。
+        collector_options.setdefault("clock", resolved_clock)
+        resolved_collectors = build_collectors(config, **collector_options)
     resolved_uploader = uploader
     if resolved_uploader is None:
         resolved_uploader = Uploader(
