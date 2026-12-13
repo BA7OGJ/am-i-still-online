@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.presence.tsspike">
+
+    <!-- tsnet 要连 control plane + DERP + 对端，只需要 INTERNET。
+         ACCESS_NETWORK_STATE 用于让 tsnet/netmon 感知网络变化（可选但推荐）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="37" />
+
+    <!-- extractNativeLibs=true：手搓打包时不用做 4K 对齐（zipalign -p），
+         真实工程里 AGP 默认 false 也可以，见 SPIKE.md。 -->
+    <application
+        android:label="tsnet spike"
+        android:extractNativeLibs="true"
+        android:allowBackup="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="tsnet spike">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

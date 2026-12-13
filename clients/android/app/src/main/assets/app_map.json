@@ -1,0 +1,24 @@
+{
+  "_comment": "包名 → 展示名 + 分类。只用于本地映射，包名原文不会上报。show_unmapped_name=false 时未映射应用只报 category=other。",
+  "show_unmapped_name": false,
+  "apps": {
+    "com.android.chrome": {"display": "浏览器", "category": "browse"},
+    "com.android.settings": {"display": "设置", "category": "other"},
+    "com.android.vending": {"display": "应用商店", "category": "other"},
+    "com.android.dialer": {"display": "电话", "category": "chat"},
+    "com.android.contacts": {"display": "通讯录", "category": "chat"},
+    "com.android.calendar": {"display": "日历", "category": "work"},
+    "com.android.camera": {"display": "相机", "category": "other"},
+    "com.google.android.apps.messaging": {"display": "信息", "category": "chat"},
+    "com.google.android.gm": {"display": "邮件", "category": "work"},
+    "com.google.android.apps.docs": {"display": "文档", "category": "work"},
+    "com.google.android.apps.photos": {"display": "相册", "category": "entertainment"},
+    "com.google.android.youtube": {"display": "视频", "category": "entertainment"},
+    "com.google.android.deskclock": {"display": "时钟", "category": "other"},
+    "com.google.android.apps.maps": {"display": "地图", "category": "browse"},
+    "com.google.android.googlequicksearchbox": {"display": "搜索", "category": "browse"},
+    "com.google.android.apps.nexuslauncher": {"display": "桌面", "category": "other"},
+    "com.google.android.apps.wellbeing": {"display": "数字健康", "category": "other"},
+    "com.android.systemui": {"display": "系统界面", "category": "other"}
+  }
+}

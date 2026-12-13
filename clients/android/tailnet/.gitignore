@@ -1,0 +1,5 @@
+# spike 产物：AAR / APK / 中间件都是可再生的二进制，别进版本库
+dist/
+# Go 构建产物
+go/bin/
+*.exe

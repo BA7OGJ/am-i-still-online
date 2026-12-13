@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建：允许任意主机明文 HTTP，方便真机连自建服务端调协议。
+  release 继续走 main 里的严格配置（只放行模拟器回环地址）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

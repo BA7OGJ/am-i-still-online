@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- tsnet 需要出网；ACCESS_NETWORK_STATE 让 netmon 感知网络变化。
+         注意：本 spike 故意不申请任何"特殊"权限（device owner / profile owner 走不了），
+         问题 1 就是要证明在普通 App UID 下 ProxyController 用不了。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:label="webspike"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+        <!-- usesCleartextTraffic：回环 http://127.0.0.1:<port>/ 与 tailnet 内 http 站点
+             都需要明文；targetSdk 37 默认禁止明文。 -->
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="webspike"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

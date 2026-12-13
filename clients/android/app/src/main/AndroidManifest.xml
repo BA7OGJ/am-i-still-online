@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      权限白名单（docs/clients/android.md §8）。除此之外一律不申请：
+      不读短信/通讯录/通话/定位/通知/剪贴板，不做无障碍，不枚举已安装应用。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!--
+      网络变化通知（功能需求）。这是白名单之外的唯一一项，理由：它只影响"能否弹通知"，
+      与采集无关；用户拒绝授权时，通知功能静默降级，其余能力不受影响。
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 可选能力：用户手动在系统设置里授予后，才采集「前台应用分类」与「最近输入时间」。 -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <application
+        android:name=".PresenceApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Presence">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.PairActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 周期上报：JobScheduler，15 分钟最小间隔，不申请精确闹钟、不开前台服务。 -->
+        <service
+            android:name=".sync.PeriodicSyncService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".sync.BootReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 亮屏 / 灭屏 / 电源事件是隐式广播，清单接收器收不到，改为 PresenceApp 里动态注册。 -->
+        <receiver
+            android:name=".sync.BatterySampler$Receiver"
+            android:exported="false" />
+        <activity
+            android:name=".WebActivity"
+            android:exported="false"
+            android:label="内嵌浏览" />
+    </application>
+</manifest>
+
+
+

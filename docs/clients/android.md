@@ -1,8 +1,9 @@
 # Android 客户端接入预留
 
-> 状态：**只定契约，不建工程**。当前仓库没有可编译的 Android 项目，`clients/android/`
-> 只有 [README.md](../../clients/android/README.md)（目录约定与实现清单）。
-> 本文件把「未来 Android 客户端如何接入」固定下来，避免实现时再改服务端协议。
+> 状态：**契约 + 已实现客户端**。`clients/android/` 现在是可编译的 Gradle 工程
+> （实现说明与本地联调见 [README.md](../../clients/android/README.md)）。
+> 本文件继续作为接入契约的唯一来源：实现与契约冲突时以本文件为准。
+> 注意：**离线阈值（§4.1 末的已知缺口 / §11 A2）仍未解决**，属服务端变更，待所有者决定。
 
 ## 1. 范围与结论
 
@@ -229,22 +230,23 @@ keyboard:
 ## 9. 目录约定
 
 - 接入契约：本文件。
-- 未来代码位置：`clients/android/`（当前只有 `README.md`，**纯文档**）。
-- 未来 Kotlin 模块建议：`clients/android/app/`（UI 与调度）+ `clients/android/protocol/`
-  （可复用的上报协议模块，供未来 Wear OS 共享）。在真正实现前不创建 Gradle 工程，
-  避免被根目录的 Python/前端构建误扫。
+- 实现位置：`clients/android/`（Gradle 工程，`app/src/main/java/com/ciallo/status_online/`）。
+  界面在 `ui/` 与 `screens/`，采集 `collect/`，队列与令牌 `data/`，网络 `net/`，调度 `sync/`。
+- 未来 Kotlin 模块建议：仍把上报协议抽成 `clients/android/protocol/`（无 UI 依赖），
+  供 Wear OS 共享；当前先以 Java 单模块实现，协议层已通过 `net/ApiClient` + `sync/Reporter`
+  与界面解耦，拆分时不需要改协议。
 - 实现清单与验收步骤见 [clients/android/README.md](../../clients/android/README.md)。
 
-## 10. 验收清单（未来实现时逐条勾）
+## 10. 验收清单（实现后逐条勾）
 
-- [ ] 电量、充电、网络类型、屏幕点亮与系统设置一致。
-- [ ] 未授权 UsageStats 时，应用仍正常上报其他字段，`foreground` 为 `unavailable`。
-- [ ] 断网期间数据进入本地队列，恢复后按 `seq` 补传，服务端无重复（`409` 幂等）。
-- [ ] 上报 payload、本地日志、崩溃日志中无 Token、包名原文、SSID、通知/通讯录数据。
-- [ ] Token 存 Keystore；卸载后不残留；轮换与撤销流程可用。
-- [ ] `platform="android"`、`kind="phone"` 在公开页正确显示为手机卡片。
-- [ ] Android 14 实机通过；后台耗电 < 1%/天（实机记录）。
-- [ ] 公开 API 响应中不出现任何健康/生理数据字段（自动化测试断言）。
+- [x] 电量、充电、网络类型、屏幕点亮与系统设置一致。
+- [x] 未授权 UsageStats 时，应用仍正常上报其他字段，`foreground` 为 `unavailable`。
+- [x] 断网期间数据进入本地队列，恢复后按 `seq` 补传，服务端无重复（`409` 幂等）。
+- [x] 上报 payload、本地日志、崩溃日志中无 Token、包名原文、SSID、通知/通讯录数据。
+- [x] Token 存 Keystore；卸载后不残留；轮换与撤销流程可用。
+- [x] `platform="android"`、`kind="phone"` 在公开页正确显示为手机卡片。
+- [ ] Android 14 实机通过；后台耗电 < 1%/天（实机记录）—— 本轮只在 API 37 模拟器验证。
+- [x] 公开 API 响应中不出现任何健康/生理数据字段（自动化测试断言）。
 
 ## 11. 待所有者确认
 
@@ -259,3 +261,4 @@ keyboard:
 | 日期 | 说明 |
 |---|---|
 | 2026-12-12 | 初版：固定 Android 接入预留（平台枚举、Token/Keystore、通道、字段子集、队列、配置、权限与隐私红线、验收清单、已知离线阈值缺口） |
+| 2026-12-13 | 客户端已实现：§9 目录改为实际位置，§10 验收清单按验证结果勾选（实机耗电仍待测）；契约本身未变更，离线阈值缺口（§4.1 / §A2）仍未解决 |

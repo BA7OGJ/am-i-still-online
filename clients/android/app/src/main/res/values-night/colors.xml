@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色外观：与 design prompt §2「Canvas & Surfaces (Dark)」一一对应。 -->
+<resources>
+    <color name="canvas">#0B0B0D</color>
+    <color name="well">#2A2A2E</color>
+    <color name="hairline">#303034</color>
+
+    <color name="ink">#F5F5F7</color>
+    <color name="ink_2">#98989F</color>
+    <color name="ink_3">#4A4A50</color>
+
+    <color name="tint">#E9B45C</color>
+    <color name="glow">#F3CB84</color>
+
+    <color name="mist">#141A20</color>
+    <color name="scenic_mid">#1A1C20</color>
+    <color name="cream">#2A2620</color>
+
+    <color name="transparent">#00000000</color>
+</resources>
+
+

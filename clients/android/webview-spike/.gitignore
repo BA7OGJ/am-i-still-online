@@ -1,0 +1,5 @@
+# spike 的运行日志：一次性证据，不入库（结论已写进 SPIKE.md）
+*.log
+/build
+/local.properties
+

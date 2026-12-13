@@ -1,0 +1,22 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+# 本地联调产物：.dev-env.json 里有设备 Token，绝不入库。
+/tools/.dev-env.json
+/tools/__pycache__/
+# 真机联调产物：里面是设备 Token，同样绝不入库。
+/tools/.real-phone.json
+/tools/installed.apk
+

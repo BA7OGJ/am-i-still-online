@@ -1163,4 +1163,235 @@ linux **156 passed**；四套 ruff 全绿。
 - 本机：`last_user_input_at` 距现在 0 秒（Wayland 通道）；
 - 远端 `10.2.3.27:8081` 与本机 dev 实例：状态均从「无法判断」变为
   **「正在使用」/ `likely_active`**；`last_user_input_at` 属 `private`，不在公开页展示。
+---
+
+## 13. Android 客户端实现（2026-12-13，第八轮）
+
+**目标**：把 `clients/android/` 从「只有约定文档」变成可编译、可联调、可验收的手机端上报器，
+界面按 Native 设计语言（暖白画布 + 冷雾与暖光、浮动玻璃面板、系统字体、单枚琥珀色调、浮动胶囊标签栏）。
+
+**实现范围**：
+- **协议**：四个上报端点 + `server-time`；`Authorization` / `X-Timestamp` / `X-Nonce` 头；
+  16 KB 本地预检；单调 `seq` 落 SQLite；`409` 幂等成功、`401` 停报并要求重新配对、
+  `422` 丢弃该条、`429`/5xx/网络错误保留队列。
+- **采集**：电量、充电、网络类型、`screen_on`（系统公开 API）；可选 `foreground`
+  （只发 `category` + `app_map.json` 映射名，**包名不出设备**）与 `last_user_input_at`
+  （UsageStats，需用户手动授权）。
+- **调度**：JobScheduler 周期任务（15 分钟，`setPersisted`）+ 亮屏/灭屏/电源事件即时补报
+  + 网络恢复补传（15 秒节流）+ 开机重排；不申请精确闹钟、不开前台服务。
+- **存储**：`Prefs`（键名与 `docs/06` §9 对齐）、AES/GCM + Android Keystore 的令牌 blob、
+  SQLite 三张表（队列 / 上报记录 / 亮屏事件，后者用于「最近活动」时间带）。
+- **界面**：概览（公开状态、设备列表与详情面板）、本机（电量、时间带、队列与记录）、
+  设置（连接 / 采集开关 / 隐私 / 关于），配对页；深色外观齐全。
+- **联调脚本**：`clients/android/tools/` 下 `dev_env.py`（建设备签 Token）、
+  `simulate_desktop.py`（模拟电脑端）、`inspect_shot.py`（截图转调色板统计 + 亮度图）。
+
+**验证**（模拟器 API 37，`adb reverse tcp:8765`）：
+- 装机 → 配对 → 上报：公开接口出现 `display_name=手机`、`kind=phone`、`state=active`，
+  字段与系统设置一致（改电量 68% / 拔充电后同步变化）。
+- **断网补传**：停掉服务端后队列 0→4，重启服务端后 4→0；服务端 ingest 表 749 条、
+  `(device_id, seq)` **0 条重复**。
+- **暂停上报**：公开页立刻显示 `online=false state=offline`，恢复后回到 `active`。
+- **不加权限也能用**：未授权 UsageStats 时 `foreground` 不发送，其余字段照常。
+- **质量**：`:app:assembleDebug` / `:app:testDebugUnitTest` / `:app:lintDebug` 全绿
+  （lint 14 个 error 级问题已清零，剩余为依赖版本提示与 i18n 提示）。
+
+**顺带修掉的两个环境坑**（根因都用最小实验确认，不是猜的）：
+
+- **中文路径 → 单元测试全类 `ClassNotFoundException`**。机制：Gradle 把超长命令行写成
+  `@argfile` 交给 java 启动器展开，**启动器按系统 ANSI 代码页解码**（本机 `chcp`=936 → GBK），
+  而 Gradle 用 daemon 默认字符集写它（JDK 18+ = UTF-8）。用同一个 `Probe` 类实测：
+  argfile 写 UTF-8 + 中文 classpath → `ClassNotFoundException`；写 GBK → `PROBE_OK`；
+  写 UTF-8 + 全 ASCII classpath → 正常。修复：`org.gradle.jvmargs` 固定
+  `-Dfile.encoding=GBK`（daemon 字符集必须等于系统 ANSI 码页），同时 `compileOptions.encoding
+  = "UTF-8"` 显式钉住源码编码；并在 `app/build.gradle.kts` 加配置期自检 —— 路径含非 ASCII
+  且 daemon 字符集 ≠ `sun.jnu.encoding` 时直接打印修复指令（已验证：故意用 UTF-8 daemon
+  跑，会先出现该提示再复现失败）。
+- **模拟器 `10.0.2.2` 不通**。本机模拟器默认网络是 `MOBILE[NR] … PARTIAL_CONNECTIVITY`：
+  系统不给 `NET_CAPABILITY_INTERNET`，但 `adb reverse` 目标完全可达。原闸门看 INTERNET 能力，
+  把能发出去的数据压死在队列里，界面还只写「网络不可用」。修复：闸门改为只看
+  `hasAnyNetwork`（有活动网络且能取到能力），失败原因分三档
+  `服务器错误 n` / `设备无网络` / `服务器不可达`、`网络未验证，服务器不可达`，
+  抽成纯函数 `Reporter.failureReason` 并加单测（`ReporterFailureReasonTest`）。
+  实测：飞行模式 → 队列 0→4、「设备无网络，已排队」；恢复 → 4→0，服务端 921 条 ingest、
+  重复 seq 0 组。
+
+**未决（需所有者决定）**：`docs/clients/android.md` §A2 的离线阈值问题仍在 ——
+服务端 `offline_after_seconds=180` 秒对所有设备生效，而手机最快 15 分钟一次心跳，
+两次唤醒之间公开页会把手机显示成「离线」。放宽全局阈值或按 `kind=phone` 分档属于
+`backend/app/**` 变更，本轮未动服务端。
+---
+
+## 14. Android 底部标签栏改为玻璃透镜（2026-12-13，第九轮）
+
+**需求**：把底部切换控件从「灰色药丸」改成有玻璃折射感的选中态。
+
+**做法**（`ui/RefractionPillDrawable.java`，替换原来 `GlassDrawable` 的 `well` 药丸）：
+Android 没有 `backdrop-filter`，拿不到后方模糊，所以折射按**光学结构**画，五层叠加：
+镜体竖向渐变（顶端受光 → 底端收暗，区间参照原药丸 236~253）→ 右下暖色焦散（glow，R-B 控制在 3~12）
+→ 左上反射像（纯白核 + 柔晕）→ 上缘折射亮线 → 底缘聚光亮边；切换标签时高光横穿 320ms，与胶囊滑动同步。
+深色外观强度减半，底缘改用画框色收边。
+
+**踩过的坑（都在代码注释里留了原因）**：
+- 镜体不能往白里推：栏体已是 72% 白（约 252），再白就整块糊成 255 的白片，只剩一条边；
+- 对角渐变让大部分面积落在同一档，透镜反而变平 —— 竖向渐变才有厚度；
+- 底部内影用渐变矩形会盖住图标与文字行，改成只作用在边缘的 1.5dp 描边；
+- 深色下"压暗"看不出来，底缘必须靠白色收边才读得出厚度。
+
+**验证**（不靠肉眼）：新增 `tools/check_lens.py`，把「像不像玻璃」拆成四个可测信号 ——
+上→下落差、左上反射像峰值、右下暖度 R-B、底缘聚光相对最暗行的提亮，并给出阈值与结论。
+浅色三个标签 + 深色选中项**全部四项通过**（落差 +13.5~14.5，月牙 255，暖度 +10.3~11.4，底缘 +12~19）。
+回归：`assembleDebug` / `testDebugUnitTest`（14 passed）/ `lintDebug`（0 error，13 warning）全绿。
+
+**工具本身的坑**：标签栏是浮在内容之上的半透明胶囊，用"亮度找栏体"在内容滚到导航栏后面、
+或选中项文字正好压在探测列上时会误判（一度把 363px 的面板当成 163px 的栏）；现在支持
+`--bar=x0,y0,x1,y1` 显式给几何，判据也改成透镜自身的落差，不再依赖"栏体参照亮度"。
+---
+
+## 15. 主题切换 · 电量统计 · 通信状态（2026-12-13，第十轮）
+
+**主题切换**（`ui/ThemeSpec.java` + 重构后的 `ui/Palette.java`）：三套配色，各带浅/深两套令牌 ——
+琥珀（默认，读 `values`/`values-night`）、暗黑（近黑画布 + 琥珀，`forceDark` 始终深色）、
+蓝粉白（冷白画布，蓝 tint + 粉 glow）。换主题是整组令牌一起换，界面代码零改动；设置页「外观 → 配色」
+选完 `recreate()`，所有屏自然重取色。
+
+**电量统计**（`data/Store` v2 + `ui/BatteryChartView.java`）：每次上报采一条（节流 60 秒，7 天保留），
+本机页画 24 小时曲线（走过段实色 tint、充电区间底部 glow 色带、末端白环 now marker），
+下方三格印章：最高 / 最低 / 充电时长。DB 用 `onUpgrade` 增量建表，不重建、不丢队列。
+
+**通信状态**（`net/ServerProbe.java`）：概览页新增「通信状态 / 待发队列」两行。探测只打
+`/healthz`（公开、无鉴权、不消耗 nonce、不被限流），显示可达性与往返毫秒；
+通了用 tint 着色，不通保持灰——本屏只有这一处允许用琥珀。
+
+**踩到的坑（值得记）**：`ThemeSpec` 里的颜色写成 `0x0B0B0D`，**漏了 alpha 通道**，等于全透明——
+结果画布画了个空、露出窗口底色，面板却是实色，屏幕看起来像「半套主题」。用「把 drawColor 临时改成
+洋红」的探针才定位到：洋红出现了、但暗色没出现 ⇒ 不是绘制顺序问题，是颜色本身透明。教训是
+颜色字面量统一写 8 位 ARGB，并用脚本把 6 位的补齐。
+
+**验证**：三套主题的取样色都对（琥珀顶 220,229,235 / 画布 246,246,244；蓝粉白顶 228,238,251 /
+画布 247,250,255；暗黑顶 20,26,32 / 画布 11,11,13）；电量曲线在 68% 处画出平线；概览显示
+「通信状态 正常 · 9~25 ms」「待发队列 0 条」。`check_lens.py` 在蓝粉白下也通过（焦散判据从
+只认 R-B 改成 max(R-B,R-G)，否则粉色焦散会被误判为「没有焦散」）。
+质量门：`assembleDebug` / `testDebugUnitTest`（14 passed）/ `lintDebug`（0 error，14 warning）全绿。
+---
+
+## 16. 网络变化提醒 · 信号与本机网络面板（2026-12-13，第十一轮）
+
+**网络变化识别 + 通知**（`sync/NetworkWatch.java`、`notify/NetworkNotifier.java`）：
+监听默认网络回调，认出 Wi-Fi / 移动数据 / 有线 / 断网与切换，落本地事件后按需弹通知。
+通知里的 IP **打码**（`127.0.0.*`）——通知栏在锁屏上也能看到，完整 IP 没必要露在那里；
+本机页里显示完整值。同一内容 60 秒内不重复弹，否则系统网络抖动会连续回调刷屏。
+
+**出口 IP 探测**（`net/ExitIpProbe.java`）：优先问自家服务端 `GET /api/v1/public/whoami`
+（服务端只回请求者自己的 IP，不落库、不做归属解析），因此出口 IP 不会透露给任何第三方。
+探测方式三档：关闭 / 仅网络变化时 / 定时（5·15·30·60 分钟）；定时探测复用上报的周期唤醒，
+不额外起闹钟。
+
+**信号采集**（`collect/NetworkMonitor.java`）：Wi-Fi 走 `NetworkCapabilities.getSignalStrength()`
+（0~4 级，只需 `ACCESS_NETWORK_STATE`）；蜂窝走 `TelephonyManager.getSignalStrength()`，
+实测拿到「很强 · -54 dBm」——**没有申请定位权限**。基站标识（CellIdentity）等价于粗定位，
+属于红线，一行都没碰，所以也拿不到 CID/TAC 这类"原始基带数据"；界面上如实区分为
+「系统限制读取」而不是编一个值。
+
+**本机页网络面板**：当前网络 + 信号等级与 dBm + 出口 IP（点一下立即探测）+ 最近变化记录 +
+「清除网络数据」（只清 `net_events`/`rssi_samples` 两张表，不动上报队列与电量历史）。
+
+**权限的唯一新增**：`POST_NOTIFICATIONS`。白名单之外的一项，理由写在 manifest 注释里 ——
+它只影响"能否弹通知"，与采集无关；拒绝授权时功能静默降级，不报错、不引导。
+
+**本地存储**：DB v3 增量建表（`net_events`、`rssi_samples`），网络事件留 7 天、信号留 3 天，
+60 秒节流；这些数据**从不上传**，上报体里没有任何网络/信号字段。
+
+**验证**：飞行模式开关一次 → 通知「已切换到移动数据 · 出口 127.0.0.*」；
+网络面板显示「移动数据 / 弱 · -92 dBm / 127.0.0.1 / 本地 6 条」。
+新增 7 条单测（IP 打码、IP 形状校验、等级与传输类型文案），单测共 **21 passed**；
+`lintDebug` 0 error / 15 warning。
+---
+
+## 17. 内嵌 tailnet 正式接入 App（2026-12-13，第十二轮）
+
+**做了什么**：把子代理产出的 `tailnet/dist/tailnet.aar`（gomobile 编的 tsnet）作为
+`:tailnet` 模块接进 `:app`，并在设置页加「内嵌 Tailnet」区：启用开关、预授权 key（Keystore 加密，
+只显示「已安全保存」）、连接状态。**默认关闭**。
+
+**三条实测证据**（都在模拟器 API 37 上）：
+- 关闭时：`/proc/.../maps` 里没有 `libgojni.so`，冷启动无额外开销；
+- 打开时：`nativeloader: Load .../lib/x86_64/libgojni.so ... ok`，随后
+  `TailnetBridge: tsnet start 用时 294ms`、`state=started authURL=无`；
+- 状态目录 `files/tsnet/` 里出现 `tailscaled.state`（119B）与日志 —— nodekey 会复用，不必重登。
+
+**数据面接法**：启用后 `ApiClient` 的每个请求都走 `TailnetBridge.proxy()` 给的
+**回环 HTTP 代理**（`Proxy.Type.HTTP`），域名在 Go 侧解析，MagicDNS 才有效；
+不用 SOCKS —— Java 会在本地解析域名。未启用时 `proxy()` 返回 null，走原直连，行为零变化。
+
+**代价**：APK 从 ~13MB 涨到 **52.97MB**（含 arm64-v8a + x86_64 两个 ABI 的
+`libgojni.so`，18.73MB / 20.32MB 未压缩）。发布版应做 ABI split（arm64-only），
+能砍掉约一半；debug 留在双 ABI 是为了模拟器能直接跑。
+
+**踩的坑**：`Ui.switchRow` 的第 7 个参数是 `enabled`，我给 tailnet 开关传了 `false`，
+开关渲染成禁用态、点击无反应 —— 排查了半天才发现不是回调没接上。顺带补了两处：
+保存 key 后标签不刷新（row 没留引用）、留空保存无法清除已存 key。
+
+**状态如实呈现**：`state=started` 但没登录时显示「已启动 · 未登录」，不写成「已连接」；
+没有 authKey 时不会假装连上。质量门：21 单测 / 0 lint error。
+---
+
+## 18. 体验修正批 + 内嵌浏览器立项（2026-12-13，第十三轮）
+
+**出口 IP 改走公共回声**（`net/ExitIpProbe`）：先请求 `api.ipify.org` → `icanhazip.com` →
+`ifconfig.me/ip`，一次只打一个，拿到就停；都失败才回退自家服务端 `/whoami`。
+原因：App 连自家服务器可能经过回环隧道或 tailnet，服务端看到的不是真实公网出口。
+实测拿到 **183.52.97.130**（此前一直是 127.0.0.1）。
+
+**通知不再给 IP 打码**（`sync/NetworkWatch`）：按产品要求直接显示完整地址。
+相应删掉了 `maskIp` 与它的三条单测。
+
+**背景可换**（`ui/Backdrop`）：三种来源 —— 默认氛围 / 四种纯色（页岩灰·雾蓝·暖沙·墨黑）/
+相册选图（缩到 1600px 存 filesDir）。程序接口：`Backdrop.setKind/setSolid/setPhoto/reset`，
+设置页「外观 → 背景」是它的 UI。**关键一条**：深色背景会自动切深色令牌
+（墨黑纯色、或平均亮度 < 0.42 的照片），否则深字压深底整屏读不出来 —— 这是实测撞到的。
+
+**电量采样与上报解耦**（`sync/BatterySampler`）：AlarmManager `setInexactRepeating`
+每 10 分钟采一条，不看上报状态、不联网。实测 `dumpsys alarm` 里
+`repeatInterval=600000`、下次触发 +9m58s。
+
+**修掉的三个 bug**：
+- 右上角刷新按钮：原来只 `startPolling()` + 刷了**本机**页（索引写成了 1）。现在立即拉一次公开状态、
+  刷新三屏、并把「通信状态」先置「刷新中…」再写结果；
+- 内嵌 tailnet 开关：没填 key 时点开 → 弹 sheet → 直接退出，开关会停在「已启用」而实际什么都没起。
+  现在先把开关拨回关闭再弹 sheet；
+- `立即探测` 在「仅变化时」模式下被自己的模式门控挡住，点了没反应。加 `force` 参数绕开。
+
+**WiFi RSSI 的决定性结论**：Android 16 上无定位权限时
+`WifiManager.getConnectionInfo().getRssi()` 抛 `SecurityException`（模拟器 API 37 实测日志）。
+所以：**蜂窝**拿得到 dBm（TelephonyManager，实测 -78 dBm），**WiFi 只拿得到 0~4 等级**
+（NetworkCapabilities），dBm 显示为不可用。不申请定位权限去换 —— 那会同时拿到基站/WiFi 扫描，
+等于允许反推位置，撞项目红线。
+
+**另**：内嵌浏览器（WebView 走 ts 出口）已交给子代理 `webview-spike` 验证，见它的 SPIKE 报告。
+---
+
+## 19. 内嵌浏览器接进主 App（2026-12-13，第十四轮）
+
+**子代理结论（`clients/android/webview-spike/SPIKE.md`）推翻了我原来的假设**：
+`androidx.webkit` 的 `ProxyController` **在普通 App（非 device owner、user build）上就能用**，
+不需要任何权限。它由 Chromium 原生转发（CONNECT），http/https/WebSocket/所有方法全保，
+App 侧约 30 行、Go 侧零改动。相比之下：
+- `shouldInterceptRequest` 只能做只读 GET —— **POST body 拿不到**（`WebResourceRequest` 没有 body API）、
+  **3xx 表达不了**（`IllegalArgumentException: statusCode can't be in the [300,399] range`）、
+  **WebSocket 拦不到**（`ws://` 不触发该回调）；
+- 本地反向代理能覆盖明文 http 全部语义，但 https 需要终止 TLS + 自签信任，只留作兜底。
+
+**接入结果**（`net/WebViewGateway` + `WebActivity` + 设置页「内嵌浏览」）：
+- `ProxyController` 设置成功，状态行显示「出口已走内嵌 tailnet · 支持代理覆盖」；
+- 加载 `http://example.com/` 拿到页面正文 **`Service Unavailable: tailnet node not ready`**
+  —— 这是 Go 代理回的 503，不是 DNS/网络错误，**证明请求确实进了 tsnet**（未登录时的预期行为）；
+- 进程级开关在 `onDestroy` 清理，避免污染 App 内其它 WebView。
+
+**踩到的两个真问题**：
+- `androidx.webkit` 的 lint 要求「调用 `getInstance()` 之前紧邻地检查 `PROXY_OVERRIDE`」，否则报错；
+- `onBackPressed()` 在预测式返回手势下**根本不会被调用**（lint `GestureBackNavigation`），
+  已迁移到 `OnBackPressedDispatcher`，否则网页内返回会直接退到桌面。
+
+**新增依赖**：`androidx.webkit:webkit:1.14.0`（约 +0.06MB，APK 52.42MB）。**没有新增任何权限**。
 

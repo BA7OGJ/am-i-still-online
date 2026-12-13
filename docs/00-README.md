@@ -38,7 +38,7 @@
 |---|---|---|
 | [api/README.md](api/README.md) | **API 文档入口**：端点清单 + 实现状态矩阵 + 阅读顺序（规格仍以 `05` 为准） | 现行 |
 | [clients/README.md](clients/README.md) | **客户端接入契约（唯一权威）**：鉴权头、`seq` 幂等、四端点、字段 registry、`null` 语义、错误码与退避 | 现行 |
-| [clients/android.md](clients/android.md) | Android 接入预留：平台标识、字段子集、队列要求、隐私红线、验收清单 | 预留（未实现） |
+| [clients/android.md](clients/android.md) | Android 接入契约：平台标识、字段子集、队列要求、隐私红线、验收清单 | 已实现（见 clients/android/README.md） |
 
 **推荐阅读顺序**：
 
@@ -128,3 +128,4 @@ Android 能力最强但权限复杂（UsageStats、无障碍服务都敏感）�
 | D8 | 活动时间轴保留时长 | 默认 24 小时，可配置 | |
 | D9 | 自定义字段范围 | 仅预定义类型 + 显示属性可改，不允许任意结构 | |
 | D10 | 部署域名与子路径 | 独立子域名，例如 `status.你的域名` | |
+

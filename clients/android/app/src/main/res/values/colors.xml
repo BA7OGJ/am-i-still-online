@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Native 设计令牌（design prompt §2/§9）。
+  所有界面颜色都从这里取；不允许在布局或代码里另写十六进制色值。
+  深色值放在 values-night/colors.xml 同名覆盖。
+-->
+<resources>
+    <!-- 画布与表面 -->
+    <color name="canvas">#F6F6F4</color>
+    <color name="well">#ECECE9</color>
+    <color name="hairline">#DCDCD8</color>
+
+    <!-- 文字 -->
+    <color name="ink">#111113</color>
+    <color name="ink_2">#6E6E73</color>
+    <color name="ink_3">#B4B4B9</color>
+
+    <!-- 唯一色调：柔和琥珀 -->
+    <color name="tint">#B4791F</color>
+    <color name="glow">#F2C97A</color>
+
+    <!-- 氛围 -->
+    <color name="mist">#DCE5EB</color>
+    <color name="scenic_mid">#F3EFE8</color>
+    <color name="cream">#FFFBF0</color>
+
+    <!-- 语义（尽量少用，只在必须表态时） -->
+
+    <color name="transparent">#00000000</color>
+</resources>
+
+
