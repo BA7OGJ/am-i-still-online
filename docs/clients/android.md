@@ -3,7 +3,7 @@
 > 状态：**契约 + 已实现客户端**。`clients/android/` 现在是可编译的 Gradle 工程
 > （实现说明与本地联调见 [README.md](../../clients/android/README.md)）。
 > 本文件继续作为接入契约的唯一来源：实现与契约冲突时以本文件为准。
-> 注意：**离线阈值（§4.1 末的已知缺口 / §11 A2）仍未解决**，属服务端变更，待所有者决定。
+> 离线阈值（§4.1 末 / §11 A2）已解决：服务端按 `kind=phone` 使用独立的 `thresholds.phone_offline_after_seconds`（默认 1800 秒）；桌面端仍用 `offline_after_seconds`（180 秒）。
 
 ## 1. 范围与结论
 
@@ -82,11 +82,10 @@ Android 的后台调度受系统限制：
 - 不启动常驻前台服务；不申请精确闹钟；不为了“保活”关闭电池优化。
 - `server-time` 与心跳响应里的 `server_time` 用于校时。
 
-> **已知设计缺口（需服务端决定，本轮不修改）**：服务端 `offline_after_seconds` 默认 180 秒
-> 且对**所有设备**生效（`backend/app/analysis/engine.py::is_offline`）。如果手机只能 15 分钟
-> 唤醒一次，它会在两次唤醒之间被判定为 `offline`。接入 Android 前必须二选一：
-> ① 放宽全局 `thresholds.offline_after_seconds`；② 服务端按 `kind=phone` 使用独立的离线阈值
-> （属 `backend/app/**` 变更，由主代理/所有者决定）。在解决前，手机卡片会频繁显示离线。
+> **离线阈值（已解决，2026-12-18）**：服务端已按 `kind=phone` 使用独立的
+> `thresholds.phone_offline_after_seconds`（默认 **1800 秒** = 15 分钟周期 ×2，容忍一次调度延迟），
+> 在 `backend/app/analysis/engine.py::is_offline` 判定；桌面/其它设备仍用
+> `thresholds.offline_after_seconds`（默认 180 秒）。手机超过 1800 秒没有任何心跳才判 `offline`。
 
 ### 4.2 字段上报（典型载荷）
 
@@ -253,7 +252,7 @@ keyboard:
 | 编号 | 问题 | 影响 |
 |---|---|---|
 | A1 | 手机端是否值得授予 UsageStats（前台应用）？ | 决定 `foreground` 是否默认开启 |
-| A2 | 手机离线阈值怎么解决（放宽全局 vs 按 `kind` 区分）？ | 决定手机卡片是否频繁显示离线 |
+| A2 | 手机离线阈值怎么解决？ | ✅ 已定（2026-12-18）：按 `kind=phone` 独立阈值 `phone_offline_after_seconds`=1800s（桌面仍 180s） |
 | A3 | 侧载分发还是走应用商店？ | 决定签名、更新与审核流程 |
 
 ## 变更记录
@@ -262,3 +261,4 @@ keyboard:
 |---|---|
 | 2026-12-12 | 初版：固定 Android 接入预留（平台枚举、Token/Keystore、通道、字段子集、队列、配置、权限与隐私红线、验收清单、已知离线阈值缺口） |
 | 2026-12-13 | 客户端已实现：§9 目录改为实际位置，§10 验收清单按验证结果勾选（实机耗电仍待测）；契约本身未变更，离线阈值缺口（§4.1 / §A2）仍未解决 |
+| 2026-12-18 | 离线阈值缺口解决：服务端 `kind=phone` 使用 `phone_offline_after_seconds`（默认 1800 秒），§4.1 / §A2 更新 |

@@ -49,6 +49,9 @@ DEFAULT_THRESHOLDS: dict[str, int] = {
     "recent_input_window_seconds": 900,
     "phone_active_window_seconds": 300,
     "phone_recent_window_seconds": 900,
+    # 手机心跳最快 15 分钟一次（JobScheduler 下限），不能用电脑的 180 秒；
+    # 默认 1800 秒 = 2 个周期，容忍一次调度延迟。见 docs/07 §5.2、docs/clients/android.md §4.1。
+    "phone_offline_after_seconds": 1800,
     "stale_multiplier": 3,
     "event_debounce_seconds": 60,
 }
@@ -89,7 +92,9 @@ def is_offline(device: DeviceSnapshot, now: int, thresholds: Mapping[str, int]) 
         return True
     if device.last_seen_at is None:
         return True
-    return now - device.last_seen_at > _threshold(thresholds, "offline_after_seconds")
+    # 手机按自己的离线阈值判定：15 分钟一次心跳，用 180 秒会把手机在两次唤醒之间判成离线。
+    key = "phone_offline_after_seconds" if device.kind == "phone" else "offline_after_seconds"
+    return now - device.last_seen_at > _threshold(thresholds, key)
 
 
 def is_fresh(field: FieldState, now: int) -> bool:

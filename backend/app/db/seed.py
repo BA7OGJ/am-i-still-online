@@ -127,6 +127,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "recent_input_window_seconds": 900,
         "phone_active_window_seconds": 300,
         "phone_recent_window_seconds": 900,
+        # 手机离线阈值（docs/07 §5 / engine.DEFAULT_THRESHOLDS）；桌面仍用 offline_after_seconds
+        "phone_offline_after_seconds": 1800,
         "stale_multiplier": 3,
         "event_debounce_seconds": 60,
     },

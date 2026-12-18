@@ -26,7 +26,7 @@
 | offline_declared_at | INT NULL | 客户端**主动声明离线**的时间；收到心跳/上报后清空 |
 
 > `offline_declared_at` 用于区分「客户端主动说我要下线了」与「心跳超时被判离线」：
-> 前者在公开页可直接显示离线，后者要等 `offline_after_seconds` 阈值。
+> 前者在公开页可直接显示离线，后者要等 `offline_after_seconds`（手机是 `phone_offline_after_seconds`）阈值。
 > 两者都只影响状态结论，**不额外暴露任何设备细节**（见 PROGRESS 偏差 B2）。
 
 ### 2.2 `device_tokens` — 设备 Token

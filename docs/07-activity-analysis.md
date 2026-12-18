@@ -102,6 +102,7 @@ thresholds:
   recent_input_window_seconds: 900    # 最近输入在 15 分钟内视为最近使用过
   phone_active_window_seconds: 300
   phone_recent_window_seconds: 900
+  phone_offline_after_seconds: 1800  # 手机离线阈值（15 分钟一次心跳 ×2，2026-12-18 新增）
 ```
 
 > 数值为初始建议，需要你实际使用一周后按体感调整。文档中不把它们当作"正确答案"。

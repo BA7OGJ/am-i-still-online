@@ -1,8 +1,8 @@
 # PROGRESS — Personal Presence Dashboard
 
 > 本文件是**跨执行窗口的进度与决策记录**。每轮开始先读本文件；若仓库后续启用了 Git，再配合 `git diff` 避免重复劳动。
-> 注：当前 `D:\森林status` **不是 Git 仓库**（`git rev-parse` 失败）。如需版本化请告知，我不擅自 `git init`。
-> 最近更新：2026-12-12（W12：键盘状态接入 —— KeyStats 累计计数 → 布尔值 + 浮点数 + Windows 配置 GUI）
+> 注：本地 `presence/` **不是 Git 仓库**；推送走与仓库同布局的工作副本 `presence-push/`（`origin/main`）。
+> 最近更新：2026-12-18（手机离线阈值按 `kind=phone` 独立；仓库修复 `.gitignore` 误伤 Android `data` 包 + 补回 3 个源文件）
 
 ---
 
@@ -10,17 +10,15 @@
 
 | 阶段 | 范围 | 状态 |
 |---|---|---|
-| M0 文档 | `docs/00`–`18` 草案 + `agent.md` | ✅ 完成（草案，待所有者确认决策） |
-| 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成并通过测试 |
-| 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成并通过测试/构建（W14：毛玻璃/背景图/移动端/精简页脚/访客卡/PSK 位；**133 用例**） |
-| 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘接收） | ✅ 完成并通过测试 |
-| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 代码 + 自动化 **114 passed / Ruff 全绿**（W12 后）；`docs/09` v0.6 与实现同步；**实机验收仍待所有者执行** |
-| 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端两个字段 + 配置 GUI | ✅ 完成并通过测试（**实机待验**，见 W12） |
-| 阶段 3 · Linux 客户端 | `clients/linux/`（本地 `clients/linux`） | ✅ 自动化 **156 用例**（另一条开发线完成，已同步）；实机验证（真实 `systemctl suspend`、systemd user 单元）待做 |
-| 阶段 3 · 集成与交付物 | 配置示例、`.env.example`、README、验收报告、docs 同步 | ✅ **完成**（交付物齐全；实机验收与部署属阶段 5） |
-
-**本轮可交付**：键盘状态接入（KeyStats 文件方式）—— 客户端只读当日累计敲击数，本地输出
-一个布尔值与一个浮点数，接入服务端字段与活动判定；Windows 端提供 tkinter 配置界面。
+| M0 文档 | `docs/00`–`20` + `docs/api` + `docs/clients` + `agent.md` + `UI.md` | ✅ 完成（决策已回写；文档随实现滚动更新） |
+| 阶段 3 · 服务端 | FastAPI + SQLAlchemy + Alembic + 隐私白名单 | ✅ 完成；**225 passed**、ruff / mypy 全绿（含手机离线阈值 2026-12-18） |
+| 阶段 3 · Status Web | Preact + Vite + TS 公开页 | ✅ 完成；**182 passed（19 文件）**、双入口构建通过（W14/W15：毛玻璃、背景图、移动端、精简页脚、访客卡、PSK 位、CSS/JS 注入、主题切换、条件状态文案） |
+| 阶段 3 · 客户端核心 | `clients/core`（配置/脱敏/队列/上报/键盘计数） | ✅ 完成；**150 passed**、ruff 全绿 |
+| 阶段 3 · Windows 客户端 | `clients/windows` | ✅ 完成；**201 passed**、ruff 全绿（W18–W20：配置 GUI、无控制台启动、.NET 托盘/通知、托盘控制采集）；**实机验收仍待所有者执行** |
+| 阶段 3 · 键盘状态接入（KeyStats） | core 累计计数换算 + Windows 只读采集器 + 服务端字段（`keyboard_active` / `keyboard_rate_kpm` / `keyboard_avg_kpm`） | ✅ 完成（W12 / W15 平均值）；跨天复验待做 |
+| 阶段 3 · Linux 客户端 | `clients/linux/`（与 core/windows/android 同级） | ✅ 自动化 **184 passed**（Windows 上 2 例 0600 权限语义差异，属环境）；实机验证待做 |
+| 阶段 3 · Android 客户端 | `clients/android/`（Java Gradle 工程） | ✅ 已实现（第八–十四轮）：协议/采集/队列/主题/电量/网络/内嵌 tsnet/内嵌浏览器；模拟器 API 37 联调、单测 18 例、lint 0 error；**真机待验** |
+| 阶段 3 · 集成与交付物 | `docker-compose.yml`、`deploy/`、`.env.example`、`scripts/`（任务入口/冒烟/打包） | ✅ 完成；部署包可离线生成（服务器实机部署待做） |
 
 > 👉 **下一个对话从这里接手**：见文末 §10「交接：下一步该做什么」。
 
@@ -1216,10 +1214,9 @@ linux **156 passed**；四套 ruff 全绿。
   实测：飞行模式 → 队列 0→4、「设备无网络，已排队」；恢复 → 4→0，服务端 921 条 ingest、
   重复 seq 0 组。
 
-**未决（需所有者决定）**：`docs/clients/android.md` §A2 的离线阈值问题仍在 ——
-服务端 `offline_after_seconds=180` 秒对所有设备生效，而手机最快 15 分钟一次心跳，
-两次唤醒之间公开页会把手机显示成「离线」。放宽全局阈值或按 `kind=phone` 分档属于
-`backend/app/**` 变更，本轮未动服务端。
+**已解决（2026-12-18，见 §21）**：离线阈值缺口按 `kind=phone` 独立处理 ——
+`thresholds.phone_offline_after_seconds` 默认 1800 秒（15 分钟周期 ×2），桌面仍用
+`offline_after_seconds`（180 秒）；`engine.is_offline` 按 `device.kind` 选阈值，Android 客户端零改动。
 ---
 
 ## 14. Android 底部标签栏改为玻璃透镜（2026-12-13，第九轮）
@@ -1421,3 +1418,28 @@ gitignore 的 `data/` 会匹配**任意深度**名为 `data` 的目录，于是 
   AAR 按设计由 `gomobile bind` 生成，不入库）；
 - 仓库里其余检查：本地独有 7 个文件全部是正确忽略的（`local.properties`、含 Token 的
   `tools/.dev-env.json` / `.real-phone.json`、3 个运行日志等），0 个漏网。
+
+
+## 21. 手机离线阈值按 `kind=phone` 独立（2026-12-18）
+
+**背景**：`docs/clients/android.md` §A2 的缺口 —— 服务端 `offline_after_seconds=180` 对所有设备生效，
+而 Android 客户端受 JobScheduler 限制最快 15 分钟一次心跳，两次唤醒之间公开页会把手机判成「离线」。
+
+**决定**（桌面语义不变）：按 `kind=phone` 用独立阈值。
+- 新阈值键 `thresholds.phone_offline_after_seconds`，默认 **1800 秒**（= 15 分钟心跳周期 ×2，容忍一次调度延迟）；
+- `backend/app/analysis/engine.py::is_offline`：`device.kind == "phone"` 取该键，其它设备取 `offline_after_seconds`；
+  旧调用方缺该键时回退 `DEFAULT_THRESHOLDS`（1800），不会退化成桌面 180 秒；
+- `backend/app/db/seed.py` 的 `thresholds` 默认组加同键（`GET /admin/settings` 直接可见）。
+  阈值组当前仍只读展示（管理台 `SettingsView` 用 `<pre>` 显示 + 「暂未开放编辑」），改值走 API/代码。
+
+**测试**（backend 219 → **225 passed**，新增 6 例 + 1 条既有断言补充）：
+- `test_analysis_engine.py` +5：手机 181 秒不判离线（桌面同刻已离线）、1800 边界仍在线、1801 判离线、
+  阈值可被覆盖、缺键回退 1800；
+- `test_public_api.py` +1：手机 `last_seen` 600 秒 → 公开卡片 `online=true` 且 `state != offline`；
+  1801 秒 → `online=false`、`state=offline`、`state_label=离线`；
+- `test_admin.py`：默认值断言补 `phone_offline_after_seconds == 1800`。
+
+**文档**：`docs/07` 阈值样例、`docs/04` 离线说明、`docs/13` thresholds 样例、`docs/clients/android.md`
+（头部提示 / §4.1 / §A2 / 变更记录）、`clients/android/README.md` 已知问题 1 全部改为「已解决」。
+
+**未做**：没有给管理台加阈值编辑 UI；Android 客户端零改动。

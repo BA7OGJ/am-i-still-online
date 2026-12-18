@@ -70,6 +70,42 @@ def test_offline_when_never_seen() -> None:
     assert engine.device_state(device, NOW, T) == "offline"
 
 
+def test_phone_offline_uses_phone_threshold() -> None:
+    """手机心跳最快 15 分钟一次：用桌面 180 秒阈值会在两次唤醒之间被误判为离线。"""
+    # 181 秒：桌面已离线（见上一条），但手机仍在默认 1800 秒窗口内。
+    phone = snapshot({"screen_on": field("screen_on", True)}, kind="phone", last_seen_age=181)
+    desktop = snapshot(
+        {"screen_on": field("screen_on", True)}, kind="desktop", last_seen_age=181
+    )
+    assert engine.is_offline(phone, NOW, T) is False
+    assert engine.is_offline(desktop, NOW, T) is True
+
+
+def test_phone_offline_boundary_is_still_online() -> None:
+    phone = snapshot({}, kind="phone", last_seen_age=1800)
+    assert engine.is_offline(phone, NOW, T) is False
+
+
+def test_phone_offline_after_phone_threshold() -> None:
+    phone = snapshot({}, kind="phone", last_seen_age=1801)
+    assert engine.is_offline(phone, NOW, T) is True
+    assert engine.device_state(phone, NOW, T) == "offline"
+
+
+def test_phone_offline_threshold_can_be_overridden() -> None:
+    phone = snapshot({}, kind="phone", last_seen_age=200)
+    thresholds = {**T, "phone_offline_after_seconds": 120}
+    assert engine.is_offline(phone, NOW, thresholds) is True
+
+
+def test_phone_offline_threshold_missing_falls_back_to_default() -> None:
+    """旧数据/旧调用方没带新键时按默认 1800 判定，不会退化成 KeyError 或桌面阈值。"""
+    phone = snapshot({}, kind="phone", last_seen_age=181)
+    legacy = {k: v for k, v in T.items() if k != "phone_offline_after_seconds"}
+    assert engine.is_offline(phone, NOW, legacy) is False
+    assert engine.is_offline(phone, NOW, {"offline_after_seconds": 180}) is False
+
+
 def test_unknown_when_no_core_evidence() -> None:
     # 只有 CPU 这类辅助字段，无法判断用户是否在用。
     device = snapshot({"cpu_percent": field("cpu_percent", 12.0)})

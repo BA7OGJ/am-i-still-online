@@ -153,6 +153,37 @@ def test_offline_device_has_no_state_details(
     assert card["state_label"] == "离线"
 
 
+def test_phone_uses_longer_offline_threshold_in_public_card(
+    client: TestClient, db: Session
+) -> None:
+    """手机 15 分钟一次心跳：超过桌面 180 秒但未超过手机阈值时不能判离线。"""
+    phone = create_device(
+        client,
+        slug="my-phone",
+        display_name="手机",
+        kind="phone",
+        platform="android",
+    )
+    assert post_fields(
+        client, phone, {"screen_on": True, "battery_percent": 80.0}, seq=1
+    ).status_code == 201
+    row = db.get(Device, phone.id)
+    assert row is not None
+
+    row.last_seen_at = int(time.time()) - 600  # 10 分钟：桌面阈值(180)已过，手机阈值(1800)未过
+    db.commit()
+    card = public_payload(client)["devices"][0]
+    assert card["online"] is True
+    assert card["state"] != "offline"
+
+    row.last_seen_at = int(time.time()) - 1801
+    db.commit()
+    card = public_payload(client)["devices"][0]
+    assert card["online"] is False
+    assert card["state"] == "offline"
+    assert card["state_label"] == "离线"
+
+
 def test_hidden_device_is_absent(client: TestClient) -> None:
     hidden = create_device(client, slug="hidden-device", display_name="隐藏设备")
     assert (

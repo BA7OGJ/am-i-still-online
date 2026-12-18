@@ -173,6 +173,7 @@ foreground:
 
 thresholds:
   offline_after_seconds: 180
+  phone_offline_after_seconds: 1800
   active_kb_1m: 5
   recent_kb_5m: 10
   active_input_window_seconds: 120

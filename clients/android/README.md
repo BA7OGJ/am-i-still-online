@@ -162,10 +162,9 @@ $env:JAVA_HOME = "E:/Android_Studio/jbr"
 
 ## 5. 已知问题 / 待所有者决定
 
-1. **离线阈值（对应 `docs/clients/android.md` §A2）**：服务端 `offline_after_seconds` 默认 180 秒，
-   而手机受 JobScheduler 限制最快 15 分钟一次心跳，所以两次唤醒之间公开页会把这台手机显示成「离线」。
-   要么放宽全局阈值，要么服务端按 `kind=phone` 用独立阈值 —— 这是 `backend/app/**` 的变更，
-   需要所有者确认，客户端侧不能绕过。
+1. ~~**离线阈值（对应 `docs/clients/android.md` §A2）**~~ ✅ **已解决（2026-12-18）**：服务端
+   对 `kind=phone` 使用独立阈值 `thresholds.phone_offline_after_seconds`（默认 1800 秒 = 15 分钟周期
+   ×2），桌面仍用 `offline_after_seconds`（180 秒）；手机端无需改动。
 2. **屏幕时间带只覆盖进程存活期间**：亮屏 / 灭屏是隐式广播，清单接收器收不到，只能在进程存活时动态注册。
    进程被杀期间的亮屏不再记录；图表对最后一段最多延伸 20 分钟，不伪造长时段。
 3. **UsageStats 需要在系统设置里手动授予**：设置页开关会在未授权时跳转到系统页面并自动回弹。

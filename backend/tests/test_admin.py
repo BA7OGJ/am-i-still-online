@@ -76,6 +76,7 @@ def test_settings_snapshot_contains_defaults(client: TestClient) -> None:
     assert "thresholds" in settings
     assert settings["keyboard"]["enabled"] is False
     assert settings["thresholds"]["offline_after_seconds"] == 180
+    assert settings["thresholds"]["phone_offline_after_seconds"] == 1800
 
 
 def test_update_thresholds(client: TestClient) -> None:
