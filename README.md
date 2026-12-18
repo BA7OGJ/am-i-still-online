@@ -141,8 +141,9 @@ cd linux && pytest && ruff check .
 
 进度、剩余待办与已知风险见 [`clients/linux/HANDOFF.md`](clients/linux/HANDOFF.md)。
 
-> 测试规模：**156 个用例**（`test_config` / `test_uptime` / `test_battery` / `test_online` /
-> `test_power_mode` / `test_signals` / `test_cli` / `test_credentials` / `test_runtime`）。
+> 测试规模：**184 个用例**（10 个测试文件：`test_activity` / `test_config` / `test_uptime` /
+> `test_battery` / `test_online` / `test_power_mode` / `test_signals` / `test_cli` /
+> `test_credentials` / `test_runtime`）。
 > 在 Linux 上应全绿；在 Windows 上跑会有 2 条 `0600` 权限断言失败（Windows 没有 POSIX 权限位），
 > 属预期，不是缺陷。
 
@@ -175,13 +176,14 @@ cd linux && pytest && ruff check .
 
 | 位置 | 命令 | 最近结果 |
 |---|---|---|
-| `backend/` | `.venv\Scripts\python -m pytest` | **219 passed** |
-| `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 33 files no issues |
+| `backend/` | `.venv\Scripts\python -m pytest` | **225 passed** |
+| `backend/` | `.venv\Scripts\python -m ruff check .` / `-m mypy app` | 全绿 / 35 files no issues |
 | `frontend/` | `npm test` / `npm run typecheck` / `npm run build` | **182 passed** / 通过 / 两个入口都产出 |
 | 端到端 | `python scripts/dev.py smoke` | **41/41 项通过**（临时实例 + 真 HTTP + 真 SQLite） |
 | `clients/core/` | `pytest` / `ruff check .` | **150 passed** / 全绿 |
-| `clients/linux/` | `pytest` / `ruff check .` | **156 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
-| `clients/windows/` | `pytest` / `ruff check .` | **119 passed** / 全绿 |
+| `clients/linux/` | `pytest` / `ruff check .` | **184 passed** / 全绿（Windows 上 2 条 0600 断言不适用） |
+| `clients/windows/` | `pytest` / `ruff check .` | **201 passed** / 全绿 |
+| `clients/android/` | `gradlew.bat :app:testDebugUnitTest` / `:app:lintDebug` | **18 passed**（5 类）/ 0 error（模拟器联调见 `PROGRESS` 第 8–14 轮） |
 
 ---
 
