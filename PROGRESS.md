@@ -1395,3 +1395,29 @@ App 侧约 30 行、Go 侧零改动。相比之下：
 
 **新增依赖**：`androidx.webkit:webkit:1.14.0`（约 +0.06MB，APK 52.42MB）。**没有新增任何权限**。
 
+
+## 20. 仓库修复：`.gitignore` 的 `data/` 误伤 Android `data` 包（2026-12-18）
+
+**发现**：对比本地与 `origin/main`（`312126e`）时发现仓库的 Android 源码**缺 3 个文件**：
+`clients/android/app/src/main/java/com/ciallo/status_online/data/{Prefs,Store,TokenCipher}.java`。
+仓库里有 17 处 `import com.ciallo.status_online.data.*`（含测试 `PrefsNormalizeTest`），
+缺了它们 **Android 工程编译不过**。
+
+**根因**：2026-12-12 为阻止冒烟临时库入库，在根 `.gitignore` 加了 `data/`（**无前导斜杠**）。
+gitignore 的 `data/` 会匹配**任意深度**名为 `data` 的目录，于是 Android 的 Java 包目录
+`.../status_online/data/` 在 `git add clients/android` 时被静默忽略（`git check-ignore -v` 实锤：
+`.gitignore:33:data/	.../data/Prefs.java`）。
+
+**修复**：
+- `.gitignore` 的 4 条 `data/*` 规则全部加上前导斜杠（`/data/`、`/data/*.db`、
+  `/data/*.db-*`、`/data/preview/`），并写明原因；
+- 补回 3 个源文件（从本地工作副本原样复制）；
+- 同步本地缺的 `clients/android/webview-spike/.gitignore`。
+
+**验证**（仓库副本 `presence-push`）：
+- `git check-ignore`：根 `data/x.db` 仍被忽略；Android 的 `data/Prefs.java` 不再被忽略；
+- `gradlew.bat :app:compileDebugJavaWithJavac --offline` → 通过；`testDebugUnitTest` → 5 个类
+  **18 个用例全过**（验证时把被 gitignore 的 `tailnet/dist/tailnet.aar` 从本地临时复制过来；
+  AAR 按设计由 `gomobile bind` 生成，不入库）；
+- 仓库里其余检查：本地独有 7 个文件全部是正确忽略的（`local.properties`、含 Token 的
+  `tools/.dev-env.json` / `.real-phone.json`、3 个运行日志等），0 个漏网。

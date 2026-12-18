@@ -29,11 +29,13 @@ htmlcov/
 presence-tray/
 
 # 运行数据（SQLite，不入库）
-# data/ 整个目录都不入库：本地演示库、冒烟临时实例、服务器上的持久化卷都放这里。
-data/
-data/*.db
-data/*.db-*
-data/preview/
+# 根目录 data/ 不入库：本地演示库、冒烟临时实例、服务器上的持久化卷都放这里。
+# 必须带前导斜杠——不带的话任何层的 data/ 都会被忽略（2026-12-13 就误伤过
+# clients/android/app/src/main/java/com/ciallo/status_online/data/ 这个 Java 包）。
+/data/
+/data/*.db
+/data/*.db-*
+/data/preview/
 *.db-wal
 *.db-shm
 
